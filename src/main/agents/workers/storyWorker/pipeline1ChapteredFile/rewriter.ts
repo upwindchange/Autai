@@ -204,7 +204,12 @@ interface PassStage {
 }
 
 /** Shared field schemas (identical for outputChapter + terminate). */
-const TITLE_DESC =
+// Two voices of the `title` description, picked by the thread's translation
+// option: copy the source's heading convention verbatim when the output stays
+// in the source language; render the title in the target language like the
+// body prose when translating. Prompt-side pair: the multi output contract's
+// `title` rule in shared/dehydratePrompt.ts.
+const TITLE_DESC_KEEP_SOURCE =
   "Reader-facing chapter title for THIS dehydrated chapter = the " +
   "source chapter range + the evocative name. Read the original " +
   "chapter headings in the input to see which source chapters you " +
@@ -216,126 +221,147 @@ const TITLE_DESC =
   "→ no range, just that heading's number. Do NOT include a new " +
   "sequential output number — the app renders its own chapter " +
   "number separately.";
+const TITLE_DESC_TRANSLATE =
+  "Reader-facing chapter title for THIS dehydrated chapter = the " +
+  "source chapter range + the evocative name, translated into the " +
+  "target language like the body prose. Keep the title's mapping to " +
+  "the source chapter range clear, but render the numbering " +
+  "convention naturally in the target language (e.g. '第三十一至三十五章 " +
+  "风起天南' → 'Chapter 31–35 The Wind Rises') — do NOT copy the " +
+  "source's script. One source chapter → no range, just that heading's " +
+  "number. Do NOT include a new sequential output number — the app " +
+  "renders its own chapter number separately.";
 const CONTENT_DESC =
   "The full dehydrated/rewritten chapter prose, content only " +
   "(no title, no Markdown, no explanations).";
 
 /**
- * `outputChapter` — drip ONE completed chapter (see description): the write
- * happens inside this execute, so the chapter is reader-visible immediately.
+ * The pass's two output tools — built per pass, not module-level: the `title`
+ * field's language rule depends on the thread's translation option (copy the
+ * source's heading convention when translation is off, render the title in
+ * the target language when it's on), so the schema description cannot be a
+ * const.
  */
-const outputChapterTool = tool({
-  description:
-    "Output ONE completed dehydrated chapter from the input chunk. Call this " +
-    "once per chapter you produce, at most ONE call per message — never " +
-    "batch multiple outputChapter calls; wait for each tool result before " +
-    "emitting the next chapter. The chapter is saved to the reader's " +
-    "library immediately; you will NOT see it again. After your final " +
-    "chapter of this chunk, call the `terminate` tool instead of this one. " +
-    "Never emit prose as plain text.",
-  inputSchema: z.object({
-    title: z.string().min(1).describe(TITLE_DESC),
-    content: z.string().min(1).describe(CONTENT_DESC),
-  }),
-  contextSchema: z.object({ stage: z.custom<PassStage>() }),
-  execute: async (input, { context: ctx }) => {
-    const s = ctx.stage;
-    const chapterNumber = s.startNum + s.savedCount;
-    storyBackendService.flushDehydrateChapter({
-      threadId: s.threadId,
-      chapterNumber,
-      title: input.title,
-      content: input.content,
-      rewriteStatus: "rewritten",
-      ...(s.savedCount === 0 &&
-        s.replaceAtChapterNumber != null && {
-          replaceAtChapterNumber: s.replaceAtChapterNumber,
-        }),
-    });
-    s.savedCount += 1;
-    s.emittedChars += input.content.length;
-    logger.info("dehydrate chapter dripped", {
-      threadId: s.threadId,
-      n: chapterNumber,
-      titleLen: input.title.length,
-      contentLen: input.content.length,
-      replaced: s.replaceAtChapterNumber === chapterNumber,
-    });
-    return { saved: chapterNumber };
-  },
-});
+function buildOutputTools(titleDesc: string) {
+  /**
+   * `outputChapter` — drip ONE completed chapter (see description): the write
+   * happens inside this execute, so the chapter is reader-visible immediately.
+   */
+  const outputChapter = tool({
+    description:
+      "Output ONE completed dehydrated chapter from the input chunk. Call this " +
+      "once per chapter you produce, at most ONE call per message — never " +
+      "batch multiple outputChapter calls; wait for each tool result before " +
+      "emitting the next chapter. The chapter is saved to the reader's " +
+      "library immediately; you will NOT see it again. After your final " +
+      "chapter of this chunk, call the `terminate` tool instead of this one. " +
+      "Never emit prose as plain text.",
+    inputSchema: z.object({
+      title: z.string().min(1).describe(titleDesc),
+      content: z.string().min(1).describe(CONTENT_DESC),
+    }),
+    contextSchema: z.object({ stage: z.custom<PassStage>() }),
+    execute: async (input, { context: ctx }) => {
+      const s = ctx.stage;
+      const chapterNumber = s.startNum + s.savedCount;
+      storyBackendService.flushDehydrateChapter({
+        threadId: s.threadId,
+        chapterNumber,
+        title: input.title,
+        content: input.content,
+        rewriteStatus: "rewritten",
+        ...(s.savedCount === 0 &&
+          s.replaceAtChapterNumber != null && {
+            replaceAtChapterNumber: s.replaceAtChapterNumber,
+          }),
+      });
+      s.savedCount += 1;
+      s.emittedChars += input.content.length;
+      logger.info("dehydrate chapter dripped", {
+        threadId: s.threadId,
+        n: chapterNumber,
+        titleLen: input.title.length,
+        contentLen: input.content.length,
+        replaced: s.replaceAtChapterNumber === chapterNumber,
+      });
+      return { saved: chapterNumber };
+    },
+  });
 
-/**
- * `terminate` — emit the FINAL chapter of the chunk and end the pass.
- * Execute: gross-coverage tripwire (refuses to terminate if the pass's
- * cumulative output is absurdly small vs input), then ONE atomic DB write:
- * final chapter + offset advance + optional final-chapter number + thread
- * touch in a single transaction.
- */
-const terminateTool = tool({
-  description:
-    "Emit the FINAL chapter of this input chunk AND signal completion. This is " +
-    "the chapter that covers the point where the raw input text cuts off — " +
-    "shape its ending as a clean continuation point. After this call the pass " +
-    "ends; do not call outputChapter again. Use terminate instead of " +
-    "outputChapter ONLY for the last chapter of the chunk. Never emit prose as " +
-    "plain text.",
-  inputSchema: z.object({
-    title: z.string().min(1).describe(TITLE_DESC),
-    content: z.string().min(1).describe(CONTENT_DESC),
-  }),
-  contextSchema: z.object({ stage: z.custom<PassStage>() }),
-  execute: async (input, { context: ctx }) => {
-    const s = ctx.stage;
-    // Gross-coverage tripwire: refuse to terminate if the pass's cumulative
-    // output is absurdly small vs input. Return an error result so the model
-    // sees it and keeps going (the SDK feeds tool errors back into the next
-    // step). Do NOT write the final chapter, do NOT advance.
-    const emittedChars = s.emittedChars + input.content.length;
-    if (emittedChars < s.chunkLength * 0.02) {
-      return {
-        error: "insufficient_coverage",
-        emittedChars,
-        chunkChars: s.chunkLength,
-        message:
-          `You have emitted ${emittedChars} chars for a ${s.chunkLength}-char ` +
-          `input chunk — that is far too little. You must cover the WHOLE input. ` +
-          `Continue producing the missing chapters with outputChapter, then call ` +
-          `terminate again only when the entire input has been covered.`,
-      };
-    }
-    const chapterNumber = s.startNum + s.savedCount;
-    const lastStatus: RewrittenChapterStatus =
-      s.isLastBatch ? "rewritten" : "to_be_continued";
-    storyBackendService.flushDehydrateTermination({
-      threadId: s.threadId,
-      chapterNumber,
-      title: input.title,
-      content: input.content,
-      rewriteStatus: lastStatus,
-      ...(s.savedCount === 0 &&
-        s.replaceAtChapterNumber != null && {
-          replaceAtChapterNumber: s.replaceAtChapterNumber,
-        }),
-      newOffset: s.chunkStart + s.chunkLength,
-      ...(s.isLastBatch && { finalChapterNumber: chapterNumber }),
-    });
-    s.savedCount += 1;
-    s.emittedChars += input.content.length;
-    logger.info("dehydrate pass flushed", {
-      threadId: s.threadId,
-      saved: s.savedCount,
-      newOffset: s.chunkStart + s.chunkLength,
-      isLastBatch: s.isLastBatch,
-      chunkStart: s.chunkStart,
-      chunkLength: s.chunkLength,
-      lastStatus,
-      replaceAt: s.replaceAtChapterNumber,
-      emittedChars: s.emittedChars,
-    });
-    return { saved: chapterNumber, terminated: true };
-  },
-});
+  /**
+   * `terminate` — emit the FINAL chapter of the chunk and end the pass.
+   * Execute: gross-coverage tripwire (refuses to terminate if the pass's
+   * cumulative output is absurdly small vs input), then ONE atomic DB write:
+   * final chapter + offset advance + optional final-chapter number + thread
+   * touch in a single transaction.
+   */
+  const terminate = tool({
+    description:
+      "Emit the FINAL chapter of this input chunk AND signal completion. This is " +
+      "the chapter that covers the point where the raw input text cuts off — " +
+      "shape its ending as a clean continuation point. After this call the pass " +
+      "ends; do not call outputChapter again. Use terminate instead of " +
+      "outputChapter ONLY for the last chapter of the chunk. Never emit prose as " +
+      "plain text.",
+    inputSchema: z.object({
+      title: z.string().min(1).describe(titleDesc),
+      content: z.string().min(1).describe(CONTENT_DESC),
+    }),
+    contextSchema: z.object({ stage: z.custom<PassStage>() }),
+    execute: async (input, { context: ctx }) => {
+      const s = ctx.stage;
+      // Gross-coverage tripwire: refuse to terminate if the pass's cumulative
+      // output is absurdly small vs input. Return an error result so the model
+      // sees it and keeps going (the SDK feeds tool errors back into the next
+      // step). Do NOT write the final chapter, do NOT advance.
+      const emittedChars = s.emittedChars + input.content.length;
+      if (emittedChars < s.chunkLength * 0.02) {
+        return {
+          error: "insufficient_coverage",
+          emittedChars,
+          chunkChars: s.chunkLength,
+          message:
+            `You have emitted ${emittedChars} chars for a ${s.chunkLength}-char ` +
+            `input chunk — that is far too little. You must cover the WHOLE input. ` +
+            `Continue producing the missing chapters with outputChapter, then call ` +
+            `terminate again only when the entire input has been covered.`,
+        };
+      }
+      const chapterNumber = s.startNum + s.savedCount;
+      const lastStatus: RewrittenChapterStatus =
+        s.isLastBatch ? "rewritten" : "to_be_continued";
+      storyBackendService.flushDehydrateTermination({
+        threadId: s.threadId,
+        chapterNumber,
+        title: input.title,
+        content: input.content,
+        rewriteStatus: lastStatus,
+        ...(s.savedCount === 0 &&
+          s.replaceAtChapterNumber != null && {
+            replaceAtChapterNumber: s.replaceAtChapterNumber,
+          }),
+        newOffset: s.chunkStart + s.chunkLength,
+        ...(s.isLastBatch && { finalChapterNumber: chapterNumber }),
+      });
+      s.savedCount += 1;
+      s.emittedChars += input.content.length;
+      logger.info("dehydrate pass flushed", {
+        threadId: s.threadId,
+        saved: s.savedCount,
+        newOffset: s.chunkStart + s.chunkLength,
+        isLastBatch: s.isLastBatch,
+        chunkStart: s.chunkStart,
+        chunkLength: s.chunkLength,
+        lastStatus,
+        replaceAt: s.replaceAtChapterNumber,
+        emittedChars: s.emittedChars,
+      });
+      return { saved: chapterNumber, terminated: true };
+    },
+  });
+
+  return { outputChapter, terminate };
+}
 
 /**
  * One `terminate` tool result that flushed successfully — a `tool-result` for
@@ -390,13 +416,21 @@ that covers the end of the input chunk.`;
 async function runDehydrateAgent(params: {
   resolved: ResolvedModel;
   systemPrompt: string;
+  titleDesc: string;
   userContent: string;
   stage: PassStage;
   maxSteps: number;
   signal: AbortSignal;
 }): Promise<boolean> {
-  const { resolved, systemPrompt, userContent, stage, maxSteps, signal } =
-    params;
+  const {
+    resolved,
+    systemPrompt,
+    titleDesc,
+    userContent,
+    stage,
+    maxSteps,
+    signal,
+  } = params;
   const sampling = forwardSamplingParams(resolved.params);
   const providerOptions = customProviderOptions(resolved, {
     ...STORY_AGENT_CONTROLS,
@@ -406,7 +440,7 @@ async function runDehydrateAgent(params: {
     model: resolved.model,
     instructions: systemPrompt,
     messages: [{ role: "user", content: userContent }],
-    tools: { outputChapter: outputChapterTool, terminate: terminateTool },
+    tools: buildOutputTools(titleDesc),
     // Free choice across the loop — the model picks outputChapter or terminate.
     stopWhen: [terminatedSuccessfully, isStepCount(maxSteps)],
     maxRetries: settingsService.settings.maxRetries,
@@ -460,6 +494,7 @@ interface PassPlan {
   isLastBatch: boolean;
   budget: number;
   systemPrompt: string;
+  titleDesc: string;
   userContent: string;
   startNum: number;
   replaceAtChapterNumber: number | null;
@@ -489,6 +524,12 @@ function preparePass(
   const chunk = rawText.slice(chunkStart, chunkEnd);
   const isLastBatch = chunkEnd >= rawText.length;
   const systemPrompt = buildDehydrateSystemPrompt(config.options, "multi");
+  // The `title` field's language rule follows the translation option (see the
+  // TITLE_DESC_* texts below).
+  const titleDesc =
+    config.options.language.translate.enabled ?
+      TITLE_DESC_TRANSLATE
+    : TITLE_DESC_KEEP_SOURCE;
 
   // Anchor derivation from the last written chapter:
   // - `to_be_continued` → `continue`: normal inter-pass flow. The pass's
@@ -545,6 +586,7 @@ function preparePass(
     isLastBatch,
     budget,
     systemPrompt,
+    titleDesc,
     userContent,
     startNum,
     replaceAtChapterNumber,
@@ -653,6 +695,7 @@ export async function runDehydrateLoop(
       completed = await runDehydrateAgent({
         resolved,
         systemPrompt: plan.systemPrompt,
+        titleDesc: plan.titleDesc,
         userContent: plan.userContent,
         stage,
         maxSteps: plan.maxSteps,
@@ -693,6 +736,7 @@ export async function runDehydrateLoop(
         completed = await runDehydrateAgent({
           resolved,
           systemPrompt: retryPlan.systemPrompt + RETRY_SUFFIX,
+          titleDesc: retryPlan.titleDesc,
           userContent: retryPlan.userContent,
           stage: retryStage,
           maxSteps: retryPlan.maxSteps,

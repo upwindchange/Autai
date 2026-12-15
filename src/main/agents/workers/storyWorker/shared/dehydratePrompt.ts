@@ -62,7 +62,7 @@ const BASIC_ORDER: (keyof DehydrateBasic)[] = ["grammarFix", "webSlangFilter"];
 
 const BASIC_RULES: Record<keyof DehydrateBasic, string> = {
   grammarFix:
-    "错别字、病句、标点：修正错别字与语病。中文文本里混入的日语、英语标点一律改成中文标点。" +
+    "错别字、病句、标点：修正错别字与语病。当输出保持中文时，中文文本里混入的日语、英语标点一律改成中文标点。" +
     "补齐单边引号、括号等残缺配对。还原被打码/和谐掉的字词。",
   webSlangFilter:
     "烂词与反和谐：把“倒吸一口凉气”、“嘴角勾起一抹冷笑”、“身体折成了凹字形向后飞去”之类被用烂的套话换一种方式重写。",
@@ -761,7 +761,11 @@ const ROLE_LINE: Record<DehydrateVariant, string> = {
     "对每一章，同时给出该章的简明标题与脱水合并重写后的完整正文。",
 };
 
-const OUTPUT_CONTRACT: Record<DehydrateVariant, string> = {
+// Output contract, split at the policy seam so the builder can inject the
+// bullets that depend on `options.language`: the `title` language rule (multi
+// only, see TITLE_RULE) and the keep-language rule (see OUTPUT_LANGUAGE_RULE).
+// Everything outside the seam is static mechanics.
+const OUTPUT_CONTRACT_HEAD: Record<DehydrateVariant, string> = {
   // single — single `content` via outputProcessedContent.
   single:
     "The only thing you are allowed to do is to call the outputProcessedContent tool:\n" +
@@ -774,20 +778,7 @@ const OUTPUT_CONTRACT: Record<DehydrateVariant, string> = {
     "no explanations, asides, or preambles/postscripts, " +
     "and do not repeat the chapter title or the original text;\n" +
     "- Do not use Markdown headings or code blocks; " +
-    "preserve sensible paragraph breaks;\n" +
-    "- Unless translation or localization is explicitly requested, " +
-    "keep the output language the same as the source;\n" +
-    "- Do not emit the prose as plain text — " +
-    "it must be submitted through the outputProcessedContent tool; " +
-    "this is the only way to deliver the result.\n" +
-    "- Emitting plain text without calling outputProcessedContent tool " +
-    "will result in fatal failure.\n" +
-    "- Thinking budget: do not think at all if you can avoid it — no " +
-    "planning, no drafting, no analysis. If your output format forces a " +
-    "thinking/reasoning section, keep it as short as possible: empty is " +
-    "ideal, a single trivial line is acceptable. Its content does not matter " +
-    "and is never read — only its brevity does. Spend nothing on thinking; " +
-    "spend everything on the tool-call content.\n",
+    "preserve sensible paragraph breaks.",
   // multi — two tools: outputChapter (stage one) + terminate (final + flush).
   // Pure mechanics; editorial guidance (re-chapter intent, anti-summary) lives
   // in the Chinese ROLE_LINE + philosophy block — not duplicated here.
@@ -804,16 +795,24 @@ const OUTPUT_CONTRACT: Record<DehydrateVariant, string> = {
     "into a single message. Emit one call, wait for its tool result, then " +
     "produce the next chapter in your next message — each chapter must reach " +
     "the reader as soon as it is ready.\n" +
-    "- `title` = the SOURCE chapter range + the evocative name, in the SAME " +
-    "numbering format and language the source's own chapter headings use " +
-    "(copy the convention exactly — see the `title` field description). " +
-    "Single source chapter → no range, just that one heading's number. Do NOT " +
-    "invent a new sequential output number — the app renders its own chapter " +
-    "number separately.\n" +
-    "- `content` must contain only the prose itself: no explanations, no Markdown, " +
-    "no chapter titles; preserve sensible paragraph breaks.\n" +
-    "- Keep the output language the same as the source unless translation/" +
-    "localization is requested above.\n" +
+    "- `content` must contain only the prose itself: no explanations, no " +
+    "Markdown, no chapter titles; preserve sensible paragraph breaks.",
+};
+
+const OUTPUT_CONTRACT_TAIL: Record<DehydrateVariant, string> = {
+  single:
+    "- Do not emit the prose as plain text — " +
+    "it must be submitted through the outputProcessedContent tool; " +
+    "this is the only way to deliver the result.\n" +
+    "- Emitting plain text without calling outputProcessedContent tool " +
+    "will result in fatal failure.\n" +
+    "- Thinking budget: do not think at all if you can avoid it — no " +
+    "planning, no drafting, no analysis. If your output format forces a " +
+    "thinking/reasoning section, keep it as short as possible: empty is " +
+    "ideal, a single trivial line is acceptable. Its content does not matter " +
+    "and is never read — only its brevity does. Spend nothing on thinking; " +
+    "spend everything on the tool-call content.",
+  multi:
     "- You must account for the ENTIRE input: do not silently skip source " +
     "chapters. If the input was cut mid-scene, your final `terminate` chapter " +
     "is the one that covers that cut point.\n" +
@@ -830,7 +829,50 @@ const OUTPUT_CONTRACT: Record<DehydrateVariant, string> = {
     "thinking/reasoning section, keep it as short as possible: empty is " +
     "ideal, a single trivial line is acceptable. Its content does not matter " +
     "and is never read — only its brevity does. Spend nothing on thinking; " +
-    "spend everything on the tool-call content.\n",
+    "spend everything on the tool-call content.",
+};
+
+/**
+ * `title` language rule (multi variant only) — which language and numbering
+ * convention the chapter title renders in. Two voices of the same bullet,
+ * picked by the translation toggle: copy the source's convention verbatim
+ * when the output stays in the source language; render the title in the
+ * target language like the body prose when translating. The chapter-range
+ * and numbering mechanics are identical in both. Prompt-side pair of the
+ * `title` field description, which carries the same rule on the tool schema.
+ */
+const TITLE_RULE: Record<"keepSource" | "translate", string> = {
+  keepSource:
+    "- `title` = the SOURCE chapter range + the evocative name, in the SAME " +
+    "numbering format and language the source's own chapter headings use " +
+    "(copy the convention exactly — number format, script, and language: do " +
+    "NOT translate or romanize it; see the `title` field description). " +
+    "Single source chapter → no range, just that one heading's number. Do NOT " +
+    "invent a new sequential output number — the app renders its own chapter " +
+    "number separately.",
+  translate:
+    "- `title` = the SOURCE chapter range + the evocative name, rendered in " +
+    "the translation target language like the body prose; adapt the numbering " +
+    "convention naturally to the target language — do NOT copy the source's " +
+    "script (see the `title` field description). " +
+    "Single source chapter → no range, just that one heading's number. Do NOT " +
+    "invent a new sequential output number — the app renders its own chapter " +
+    "number separately.",
+};
+
+/**
+ * Keep-language rule — emitted ONLY when `language.translate.enabled` is off.
+ * With translation on, "keep the output language the same as the source"
+ * would directly fight the 语言与翻译 block, so the rule is silent — the
+ * block's translation instruction is the only language rule the model needs.
+ */
+const OUTPUT_LANGUAGE_RULE: Record<DehydrateVariant, string> = {
+  single:
+    "- Unless translation or localization is explicitly requested, " +
+    "keep the output language the same as the source;",
+  multi:
+    "- Keep the output language the same as the source unless translation/" +
+    "localization is requested above.",
 };
 
 // ---------------------------------------------------------------------------
@@ -1043,8 +1085,25 @@ export function buildDehydrateSystemPrompt(
     );
   }
 
-  // Output contract (always on) — variant-specific. Closes the brief.
-  sections.push(OUTPUT_CONTRACT[variant]);
+  // Output contract (always on) — variant-specific mechanics around the policy
+  // seam: the `title` language rule (multi only) and the keep-language rule,
+  // which is emitted only when translation is OFF (see OUTPUT_LANGUAGE_RULE).
+  const contractPolicy: string[] = [];
+  if (variant === "multi") {
+    contractPolicy.push(
+      language.translate.enabled ? TITLE_RULE.translate : TITLE_RULE.keepSource,
+    );
+  }
+  if (!language.translate.enabled) {
+    contractPolicy.push(OUTPUT_LANGUAGE_RULE[variant]);
+  }
+  sections.push(
+    [
+      OUTPUT_CONTRACT_HEAD[variant],
+      ...contractPolicy,
+      OUTPUT_CONTRACT_TAIL[variant],
+    ].join("\n"),
+  );
 
   return sections.join("\n\n");
 }
