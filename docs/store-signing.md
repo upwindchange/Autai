@@ -312,7 +312,7 @@ are derived by the Store — nothing to configure.
 
 Store logo assets live in `build/appx/` (`StoreLogo.png`,
 `Square44x44Logo.png`, `Square150x150Logo.png`, `Wide310x150Logo.png`,
-plus `Square44x44Logo.targetsize-88.png` and `SplashScreen.png` — the
+plus `Square44x44Logo.targetsize-{16,24,32,48,256}_altform-unplated.png` (unplated taskbar/task-view icons) and `SplashScreen.png` — the
 splash filename must contain the case-sensitive substring `SplashScreen`
 or electron-builder's `splashScreenTag` skips the manifest element).
 Without them electron-builder embeds Microsoft's SampleAppx placeholders,
