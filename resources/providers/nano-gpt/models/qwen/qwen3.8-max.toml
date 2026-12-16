@@ -3,14 +3,17 @@
 schema = 2
 base_model = "alibaba/qwen3.8-max"
 
+[modalities]
+input = ["text", "image", "application/pdf"]
+output = ["text"]
+
 [capabilities]
 reasoning = { supported = false }
 structured_output = true
 tools = { supported = true }
 
 [limit]
-context = 991_000
-input = 991_000
+input = 1_000_000
 output = 65_536
 
 [cost.text.input]

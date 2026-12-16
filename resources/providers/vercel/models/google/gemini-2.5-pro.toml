@@ -13,12 +13,12 @@ schema = 2
 base_model = "google/gemini-2.5-pro"
 
 [modalities]
-input = ["text", "image", "application/pdf"]
+input = ["text", "image/png", "image/jpeg", "image/webp", "image/heic", "image/heif", "application/pdf"]
 output = ["text"]
 
 [capabilities]
 tools = { supported = true, choice = ["auto", "none", "required", "tool"] }
-reasoning = { supported = true, effort = ["none", "low", "medium", "high"], budget = {} }
+reasoning = { supported = true, effort = ["low", "medium", "high"], budget = { min = 128 } }
 structured_output = true
 cache = { implicit = { min_tokens = 2_048 } }
 service_tier = ["flex", "priority"]

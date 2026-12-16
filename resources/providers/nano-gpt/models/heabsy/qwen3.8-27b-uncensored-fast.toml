@@ -9,17 +9,17 @@ open_weights = false
 release_date = "2026-10-16"
 
 [modalities]
-input = ["text", "image/png", "image/jpeg", "image/webp"]
+input = ["text"]
 output = ["text"]
 
 [capabilities]
 tools = { supported = true }
 reasoning = { supported = true, effort = ["none", "high"] }
-structured_output = false
+structured_output = true
 
 [limit]
-context = 524_288
-input = 524_288
+context = 1_048_576
+input = 1_048_576
 output = 235_929
 
 [cost.text.input]

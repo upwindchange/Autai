@@ -15,12 +15,13 @@ structured_output = false
 tools = { supported = true }
 
 [limit]
-input = 262_144
+context = 256_000
+input = 256_000
 output = 65_536
 
 [cost.text.input]
-price = 0.3895
-cache = { read = 0.0656 }
+price = 0.8
+cache = { read = 0.16 }
 
 [cost.text.output]
-price = 1.64
+price = 3.7

@@ -3,8 +3,11 @@ base_model = "zhipuai/glm-5.3-flash"
 name = "GLM-5.3 Flash (CanopyWave)"
 
 [capabilities]
-reasoning = { supported = true, effort = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] }
+reasoning = { supported = true, effort = ["none", "low", "high", "xhigh", "max"] }
 structured_output = false
+
+[limit]
+output = 943_717
 
 [cost.text.input]
 price = 0.15

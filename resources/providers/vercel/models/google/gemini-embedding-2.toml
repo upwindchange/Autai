@@ -9,10 +9,18 @@ output = ["embedding"]
 
 [api.embeddings]
 base_url = "https://ai-gateway.vercel.sh/v1"
-sdk = { aisdk = "@ai-sdk/openai", opencodeai = "none" }
+sdk = { aisdk = "@ai-sdk/openai", opencodeai = "@opencode/ai/providers/vercel-ai-gateway/embeddings" }
 
 [cost.text.input]
 price = 0.2
+
+[[cost.text.input.overrides]]
+when = { region = { equals = "eu" } }
+price = 0.22
+
+[[cost.text.input.overrides]]
+when = { region = { equals = "us" } }
+price = 0.22
 
 [cost.audio.input]
 price = 6.5
