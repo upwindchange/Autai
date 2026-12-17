@@ -10,7 +10,7 @@ pipeline: see [`../store-signing.md`](../store-signing.md)):
 | [`mac-app-store.zh-Hans.md`](mac-app-store.zh-Hans.md) | Mac App Store name, subtitle, promotional text, keywords | 简体中文 (zh-Hans) |
 | [`microsoft-store.en-US.md`](microsoft-store.en-US.md) | Microsoft Store short description, search terms | English (en-US) |
 | [`microsoft-store.zh-Hans.md`](microsoft-store.zh-Hans.md) | Microsoft Store short description, search terms | 简体中文 (zh-Hans) |
-| [`io.github.upwindchange.Autai.metainfo.xml`](io.github.upwindchange.Autai.metainfo.xml) | Flathub listing (AppStream metainfo) | en-US |
+| [`io.github.upwindchange.Autai.metainfo.xml`](../../flatpak/io.github.upwindchange.Autai.metainfo.xml) | Flathub listing (AppStream metainfo) | en-US + zh-Hans |
 
 The long Description and the release-notes copy are pasted into both stores, so
 they exist in exactly one place: `shared-description.md`. Per-store files hold
@@ -19,18 +19,25 @@ shared block into a per-store file.
 
 The Flathub metainfo is the exception to the shared-block rule: AppStream
 requires the copy inline, so its description and release notes live inside the
-XML file and must be kept consistent with `shared-description.md` by hand. The
-Flathub desktop file is packaging input, not listing copy — it lives in
-`build/` next to the icons the Flatpak manifest installs.
+XML file and must be kept consistent with `shared-description.md` by hand — it
+now lives in [`flatpak/`](../../flatpak/) with the Flathub desktop file
+(packaging input, not listing copy) beside the Flatpak manifest that installs
+both, so copy sync is a deliberate cross-folder step.
 
-The selling order, everywhere: **1) free web research** (quick / standard / deep,
-with Deep Research writing full cited reports; searching runs our own browser
-against Google/Bing — no search-API fees), **2) Story Mode**. Self-hosting — run
-it on your own machine, use it from any device's browser with the mobile
-layout, optional password sign-in — is a concrete third differentiator; the
-zh-Hans copy gives it a section of its own. Providers/models, browser
-automation, thread organization, and rich answers are valid but secondary —
-keep them below the majors.
+Every description presents the app as **three modes**: **Chat + Research**
+(chat and web research like any AI tool — quick / standard / Deep Research with
+full cited reports; searching runs our own browser against Google/Bing — no
+search-API fees), **Browser Use** (the agent drives a real browser in a split
+view and hands the wheel back at CAPTCHAs, logins, and payments), and **Story
+Mode** (AI editing for web serials and fan translations). Selling emphasis
+differs by language: en-US runs research first and Story Mode second; the
+zh-Hans copy **leads with Story Mode** — its target reader is the 网文 reader,
+so the dehydrating editor opens the description and gets the most detail.
+Self-hosting — run it on your own machine, use it from any device's browser
+with the mobile layout, optional password sign-in — is a concrete extra
+benefit; the zh-Hans copy gives it a section of its own. Providers/models,
+thread organization, and rich answers are valid but secondary — keep them
+below the modes.
 
 Declare **English + Chinese (Simplified)** listings on both stores — this matches
 `appx.languages` (`en-US`, `zh-Hans`) in `electron-builder.json`. The zh-Hans
@@ -84,8 +91,8 @@ Microsoft Store (Partner Center, MSIX listing):
 - **Partner Center**: the Autai product → Store listings → pick the language →
   Description field, Release notes, and Search terms under supplemental fields.
   Description and Release notes come from `shared-description.md`.
-- **Flathub**: nothing to paste — the metainfo file in this folder is installed
-  as-is by the Flatpak manifest.
+- **Flathub**: nothing to paste — the metainfo file in
+  [`flatpak/`](../../flatpak/) is installed as-is by the Flatpak manifest.
 
 ## Assets and links
 

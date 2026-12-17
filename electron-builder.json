@@ -41,7 +41,7 @@
   },
   "linux": {
     "target": [{ "target": "AppImage", "arch": ["x64", "arm64"] }],
-    "category": "Utility"
+    "category": "Office"
   },
   "mas": {
     "entitlements": "build/entitlements.mas.plist",

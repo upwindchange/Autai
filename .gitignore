@@ -42,3 +42,7 @@ yarn.lock
 
 # decoded MAS provisioning profile (store-signing secret material)
 build/Autai.provisionprofile
+
+# Flatpak build output (flatpak/io.github.upwindchange.Autai.yml)
+_flatpak
+.flatpak-builder

@@ -1,0 +1,96 @@
+# Flatpak manifest for Autai (io.github.upwindchange.Autai).
+#
+# Repacks the official Linux AppImage release — nothing is compiled. The same
+# file is submitted to Flathub (github.com/flathub/io.github.upwindchange.Autai).
+#
+# Local build & test (Linux):
+#   flatpak install flathub org.freedesktop.Platform//25.08 \
+#     org.freedesktop.Sdk//25.08 org.electronjs.Electron2.BaseApp//25.08
+#   flatpak-builder --user --install --force-clean _flatpak \
+#     flatpak/io.github.upwindchange.Autai.yml
+#   flatpak run io.github.upwindchange.Autai
+#   flatpak-builder-lint manifest flatpak/io.github.upwindchange.Autai.yml
+#   appstreamcli validate flatpak/io.github.upwindchange.Autai.metainfo.xml
+#
+# Per release: bump the 1.0.3 pin in every source below (git tag + commit and
+# the two AppImage URLs) and refresh the three sha256 values. The x-checker-data
+# blocks let the Flathub update bot open that bump automatically.
+#
+# To build a local checkout instead of the pinned release, replace the git
+# source with:
+#   - type: dir
+#     path: ..
+id: io.github.upwindchange.Autai
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '25.08'
+command: autai
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --env=ELECTRON_TRASH=gio
+  # Story Mode reads and writes book files anywhere under the home directory
+  # (drag-and-drop a TXT, export chapters as files); the browser agent also
+  # saves downloads there. File pickers outside home go through the portal.
+  - --filesystem=home
+modules:
+  - name: autai
+    buildsystem: simple
+    build-commands:
+      # Unpack the AppImage: electron binary, resources/, locales/ and the
+      # bundled compat libs in usr/ become the app tree.
+      - ./autai.AppImage --appimage-extract
+      - mkdir -p /app/autai
+      - cp -a squashfs-root/. /app/autai/
+      - rm -f /app/autai/AppRun /app/autai/autai.desktop /app/autai/autai.png /app/autai/.DirIcon
+      # Desktop integration: app-id named desktop file + curated icons +
+      # AppStream metainfo, all from the pinned source tree.
+      - install -Dm644 flatpak/io.github.upwindchange.Autai.desktop /app/share/applications/io.github.upwindchange.Autai.desktop
+      - install -Dm644 flatpak/io.github.upwindchange.Autai.metainfo.xml /app/share/metainfo/io.github.upwindchange.Autai.metainfo.xml
+      - 'for s in 64 128 256 512; do install -Dm644 build/icons/${s}x${s}.png /app/share/icons/hicolor/${s}x${s}/apps/io.github.upwindchange.Autai.png; done'
+      # Electron must resolve the flatpak desktop file (the app id), not its
+      # own generated autai.desktop — else the window icon breaks on Wayland.
+      - patch-desktop-filename /app/autai/resources/app.asar
+      - install -Dm755 autai /app/bin/autai
+    sources:
+      - type: script
+        dest-filename: autai
+        commands:
+          # AppRun's environment, then zypak so Chromium's own sandbox works
+          # inside the flatpak sandbox.
+          - 'export LD_LIBRARY_PATH="/app/autai/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"'
+          - 'exec zypak-wrapper /app/autai/autai "$@"'
+      - type: file
+        dest-filename: autai.AppImage
+        only-arches: [x86_64]
+        url: https://github.com/upwindchange/Autai/releases/download/1.0.3/Autai-1.0.3.AppImage
+        sha256: '66460cb5e8cd6d63681750e89c92072eb608eb2c52402960b5fe554650a254d7'
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/upwindchange/Autai/releases/latest
+          version-query: .tag_name
+          url-query: '.assets[] | select(.name | test("^Autai-[0-9.]+\\.AppImage$")) | .browser_download_url'
+      - type: file
+        dest-filename: autai.AppImage
+        only-arches: [aarch64]
+        url: https://github.com/upwindchange/Autai/releases/download/1.0.3/Autai-1.0.3-arm64.AppImage
+        sha256: 'c97ba0533d0f7eaa8f23f990b3ac07e0b2184945bf3630540a5307c46d4ff9e5'
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/upwindchange/Autai/releases/latest
+          version-query: .tag_name
+          url-query: '.assets[] | select(.name | test("^Autai-[0-9.]+-arm64\\.AppImage$")) | .browser_download_url'
+      # Source tree at the release tag: desktop file, metainfo, icons.
+      - type: git
+        url: https://github.com/upwindchange/Autai.git
+        tag: 1.0.3
+        commit: 8134aee8f42208f167f874e2dd601aa0e2fd7162
+        disable-submodules: true
+        x-checker-data:
+          type: git
+          tag-pattern: '^([\d.]+)$'

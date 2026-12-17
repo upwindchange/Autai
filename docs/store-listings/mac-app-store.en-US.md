@@ -17,18 +17,18 @@ Autai: AI Chat & Web Research
 ## Subtitle (30 chars)
 
 ```
-Free research & story mode
+Research, browser & story mode
 ```
 
-→ 26 characters.
+→ 30 characters.
 
 ## Promotional text (170 chars)
 
 ```
-Deep Research writes full cited reports — and searching is free. Story Mode cuts the filler from web serials, polishes the prose, and serves the book in a proper reader.
+Three modes: free chat + research (Deep Research writes full cited reports), browser use that hands you the wheel, and Story Mode that cuts the filler from web serials.
 ```
 
-→ 169 characters.
+→ 168 characters.
 
 ## Keywords (100 bytes)
 

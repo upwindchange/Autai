@@ -5,5 +5,5 @@ Exec=autai %U
 Terminal=false
 Type=Application
 Icon=io.github.upwindchange.Autai
-Categories=Office;Utility;
+Categories=Office;
 StartupWMClass=Autai
