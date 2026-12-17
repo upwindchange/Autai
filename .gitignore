@@ -28,6 +28,8 @@ release
 #lockfile
 package-lock.json
 pnpm-lock.yaml
+# the flatpak build pins its dependency tree in flatpak/pnpm-lock.yaml
+!flatpak/pnpm-lock.yaml
 yarn.lock
 /test-results/
 /playwright-report/
@@ -46,3 +48,5 @@ build/Autai.provisionprofile
 # Flatpak build output (flatpak/io.github.upwindchange.Autai.yml)
 _flatpak
 .flatpak-builder
+# local ostree repo from `flatpak build-export repo ...`
+/repo/
