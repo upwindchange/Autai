@@ -20,19 +20,26 @@ const defaultFaviconUrl = (domain: string) =>
 
 function SourceIcon({
   url,
+  favicon,
   className,
   faviconUrl = defaultFaviconUrl,
   ...props
 }: ComponentProps<"span"> & {
   url: string;
+  favicon?: string;
   faviconUrl?: (domain: string) => string;
 }) {
   const domain = extractDomain(url);
-  const src = faviconUrl(domain);
-  const [errorSrc, setErrorSrc] = useState<string | undefined>(undefined);
-  const hasError = errorSrc === src;
+  const candidateFavicon =
+    favicon && /^(https?:|data:image\/)/i.test(favicon) ? favicon : undefined;
+  const fallbackSrc = faviconUrl(domain);
+  const [failedSrcs, setFailedSrcs] = useState<Set<string>>(() => new Set());
+  const src =
+    candidateFavicon && !failedSrcs.has(candidateFavicon) ? candidateFavicon
+    : !failedSrcs.has(fallbackSrc) ? fallbackSrc
+    : undefined;
 
-  if (hasError) {
+  if (!src) {
     return (
       <span
         data-slot="source-icon-fallback"
@@ -53,7 +60,7 @@ function SourceIcon({
       src={src}
       alt=""
       className={cn("size-3 shrink-0 rounded-sm", className)}
-      onError={() => setErrorSrc(src)}
+      onError={() => setFailedSrcs((prev) => new Set(prev).add(src))}
       {...(props as ComponentProps<"img">)}
     />
   );

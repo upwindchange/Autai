@@ -67,6 +67,7 @@ function buildGlobalCitationsAndRemap(subtopicResults: SubtopicResult[]): {
           globalIndex,
           url: result.url,
           title: result.title,
+          ...(result.favicon && { favicon: result.favicon }),
           summary: result.summary,
           quotes: result.quotes,
         });
@@ -634,6 +635,7 @@ export async function browserDeepResearchWorker(
             const presentableSources = globalCitations.map((c) => ({
               url: c.url,
               title: c.title,
+              ...(c.favicon && { favicon: c.favicon }),
             }));
             writeSimulatedToolCallToStream({
               writer,

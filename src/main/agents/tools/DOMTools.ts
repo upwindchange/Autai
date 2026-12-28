@@ -40,6 +40,9 @@ export interface DOMTreeResult {
 export interface FlattenDOMResult {
   tabId: string;
   representation: string;
+  url?: string;
+  title?: string;
+  faviconUrl?: string;
   error?: string;
 }
 
@@ -137,11 +140,21 @@ export const getFlattenDOMTool = tool({
           domService.simplifiedDOMState?.flattenedDOM ||
           "No DOM tree available";
 
+        const tab = sessionTabService.getTab(context.activeTabId!);
+        const webContents =
+          tab && !tab.webContents.isDestroyed() ? tab.webContents : null;
+        const url = webContents?.getURL() || undefined;
+        const title = webContents?.getTitle() || undefined;
+        const faviconUrl =
+          sessionTabService.getTabMetadata(context.activeTabId!)?.faviconUrl;
+
         const response: FlattenDOMResult = {
           tabId: context.activeTabId!,
           representation,
+          ...(url && { url }),
+          ...(title && { title }),
+          ...(faviconUrl && { faviconUrl }),
         };
-
         return response;
       },
       {

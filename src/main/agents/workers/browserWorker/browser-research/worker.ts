@@ -139,7 +139,11 @@ export async function browserResearchWorker(
             // ============================================================
             // Stage 3: Extract Results from URLs (skipped in quick mode)
             // ============================================================
-            let presentableSources: Array<{ url: string; title: string }>;
+            let presentableSources: Array<{
+              url: string;
+              title: string;
+              favicon?: string;
+            }>;
 
             if (options?.skipExtraction) {
               // Quick mode: skip extraction, summarize from snippets directly
@@ -195,7 +199,11 @@ export async function browserResearchWorker(
               );
               presentableSources = extractionResults
                 .filter((r) => r.relevant)
-                .map((r) => ({ url: r.url, title: r.title }));
+                .map((r) => ({
+                  url: r.url,
+                  title: r.title,
+                  ...(r.favicon && { favicon: r.favicon }),
+                }));
             }
 
             // ============================================================

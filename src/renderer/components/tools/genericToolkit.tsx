@@ -111,7 +111,7 @@ export const genericToolkit: Toolkit = {
     render: ({ result }) => {
       if (!result) return null;
       const { sources = [] } = result as {
-        sources?: Array<{ url: string; title?: string }>;
+        sources?: Array<{ url: string; title?: string; favicon?: string }>;
       };
       return <SourcesWithContextMenu sources={sources} />;
     },
@@ -121,7 +121,7 @@ export const genericToolkit: Toolkit = {
 function SourcesWithContextMenu({
   sources,
 }: {
-  sources: Array<{ url: string; title?: string }>;
+  sources: Array<{ url: string; title?: string; favicon?: string }>;
 }) {
   const { t } = useTranslation("common");
   const showMenu = isNativeRenderer();
@@ -133,7 +133,7 @@ function SourcesWithContextMenu({
             <span className="text-muted-foreground text-xs font-medium tabular-nums">
               [{i + 1}]
             </span>
-            <SourceIcon url={s.url} />
+            <SourceIcon url={s.url} favicon={s.favicon} />
             <SourceTitle>{s.title || extractDomain(s.url)}</SourceTitle>
           </Source>
         );

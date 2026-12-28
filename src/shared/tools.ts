@@ -14,6 +14,10 @@ export const presentSourcesToolSchema = z.object({
           .string()
           .optional()
           .describe("Display title (defaults to domain)"),
+        favicon: z
+          .string()
+          .optional()
+          .describe("Favicon URL of the source website"),
       }),
     )
     .min(1)

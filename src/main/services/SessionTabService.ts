@@ -15,6 +15,7 @@ interface TabMetadata {
   sessionId: SessionId;
   backendVisibility: boolean;
   timestamp: number;
+  faviconUrl?: string;
 }
 
 interface CreateTabOptions {
@@ -221,6 +222,25 @@ export class SessionTabService extends EventEmitter {
         }
       }
     }
+
+    // Track the current page's favicon; clear on cross-document main-frame
+    // navigations so a prior page's favicon never leaks onto the next load.
+    tab.webContents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) {
+        const metadata = this.tabMetadata.get(tabId);
+        if (metadata) {
+          metadata.faviconUrl = undefined;
+        }
+      }
+    });
+
+    tab.webContents.on("page-favicon-updated", (_event, favicons) => {
+      const metadata = this.tabMetadata.get(tabId);
+      if (!metadata) return;
+      metadata.faviconUrl = favicons.find((f) =>
+        /^(https?:|data:image\/)/i.test(f),
+      );
+    });
 
     // Helper function to setup DOM building on page load
     const setupDOMBuilding = () => {

@@ -1,6 +1,7 @@
 import { streamText, isStepCount, tool } from "ai";
 import { z } from "zod";
 import { createIdGenerator } from "@ai-sdk/provider-utils";
+import type { WebContents } from "electron";
 import { complexModel } from "@agents/providers";
 import {
   hasSuccessfulToolResult,
@@ -12,14 +13,16 @@ import {
   type TaskStatus,
 } from "@agents/utils";
 import { navigateTool } from "@agents/tools/TabControlTools";
-import { getFlattenDOMTool } from "@agents/tools/DOMTools";
+import {
+  getFlattenDOMTool,
+  type FlattenDOMResult,
+} from "@agents/tools/DOMTools";
 import { settingsService, SessionTabService } from "@/services";
 import { i18n } from "@/i18n";
 import { sendWarning } from "@/utils/messageUtils";
 import type { SearchResultItem } from "./search-agent";
 import type { ResearchQuery } from "./planner";
 import log from "electron-log/main";
-
 const logger = log.scope("research-result-extractor");
 const generateId = createIdGenerator({ prefix: "call", size: 24 });
 
@@ -28,6 +31,7 @@ const generateId = createIdGenerator({ prefix: "call", size: 24 });
 export interface ExtractionResult {
   url: string;
   title: string;
+  favicon?: string;
   summary: string;
   quotes: string[];
   relevant: boolean;
@@ -36,7 +40,6 @@ export interface ExtractionResult {
 // ===== Schema =====
 
 const extractionResultSchema = z.object({
-  url: z.string().describe("The source URL"),
   summary: z
     .string()
     .describe("Concise summary of the relevant information found"),
@@ -107,7 +110,7 @@ async function navigateTo(
 async function getFlattenDOM(
   sessionId: string,
   activeTabId: string,
-): Promise<string> {
+): Promise<FlattenDOMResult> {
   const result = await getFlattenDOMTool.execute!(
     {},
     {
@@ -116,7 +119,188 @@ async function getFlattenDOM(
       context: { sessionId, activeTabId },
     },
   );
-  return (result as { representation: string }).representation;
+  return result as FlattenDOMResult;
+}
+
+// ===== Landed URL Resolution =====
+
+const REDIRECT_WAIT_TIMEOUT_MS = 4000;
+
+function parseHttpUrl(rawUrl: string | undefined): URL | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isCustomSearchEngineUrl(parsed: URL): boolean {
+  if (settingsService.settings.searchEngine !== "custom") return false;
+  const template = settingsService.settings.customSearchEngine?.urlTemplate;
+  if (!template) return false;
+  try {
+    const templateUrl = new URL(template.replace("%s", "query"));
+    return (
+      parsed.host === templateUrl.host &&
+      parsed.pathname.replace(/\/+$/, "") ===
+        templateUrl.pathname.replace(/\/+$/, "")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when the URL is a search-engine redirect wrapper that is expected to
+ * navigate away to the real destination (Google /goto, /url, /aclk, Bing /ck/a, etc.).
+ */
+function isSearchEngineRedirectWrapperUrl(rawUrl: string | undefined): boolean {
+  const parsed = parseHttpUrl(rawUrl);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+
+  if (/^(www\.)?google\.[a-z.]+$/.test(host)) {
+    return path === "/url" || path === "/goto" || path === "/aclk";
+  }
+  if (/^(www\.|cn\.)?bing\.com$/.test(host)) {
+    return path === "/ck/a" || path === "/aclick";
+  }
+  if (/^(www\.)?duckduckgo\.com$/.test(host)) {
+    return path === "/l";
+  }
+  if (/^(www\.|m\.)?baidu\.com$/.test(host)) {
+    return path === "/link";
+  }
+  if (/^(www\.)?sogou\.com$/.test(host)) {
+    return path === "/link";
+  }
+  return false;
+}
+
+/**
+ * True when the URL is a search-engine SERP, redirect wrapper, CAPTCHA, or
+ * consent page rather than an actual destination site.
+ */
+function isSearchEnginePageUrl(rawUrl: string | undefined): boolean {
+  const parsed = parseHttpUrl(rawUrl);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+
+  if (/^(www\.|consent\.)?google\.[a-z.]+$/.test(host)) {
+    return (
+      host.startsWith("consent.") ||
+      path === "/search" ||
+      path === "/url" ||
+      path === "/goto" ||
+      path === "/aclk" ||
+      path === "/sorry" ||
+      path === "/sorry/index" ||
+      path === "/consent" ||
+      path === "/capture" ||
+      path.startsWith("/httpservice/")
+    );
+  }
+  if (/^(www\.|cn\.)?bing\.com$/.test(host)) {
+    return (
+      path === "/search" ||
+      path === "/ck/a" ||
+      path === "/aclick" ||
+      path === "/images/search"
+    );
+  }
+  if (/^(www\.)?duckduckgo\.com$/.test(host)) {
+    return path === "/" || path === "/l" || path === "/html";
+  }
+  if (/^(www\.|m\.)?baidu\.com$/.test(host)) {
+    return path === "/s" || path === "/link" || path === "/baidu.php";
+  }
+  if (/^(www\.)?sogou\.com$/.test(host)) {
+    return path === "/web" || path === "/link";
+  }
+  if (host === "search.brave.com") {
+    return path === "/search";
+  }
+  return isCustomSearchEngineUrl(parsed);
+}
+
+function isValidDestinationUrl(rawUrl: string | undefined): rawUrl is string {
+  const parsed = parseHttpUrl(rawUrl);
+  if (!parsed) return false;
+  return !isSearchEnginePageUrl(rawUrl);
+}
+
+/**
+ * When loadURL finishes on a search-engine redirect wrapper (e.g. Google's
+ * JS-redirect /goto page), wait briefly for the redirect to commit and the
+ * destination page to finish loading. No-op when not on a redirect wrapper.
+ */
+async function waitForRedirectIfNeeded(
+  webContents: WebContents,
+): Promise<void> {
+  if (webContents.isDestroyed()) return;
+
+  const initialUrl = webContents.getURL();
+  if (!isSearchEngineRedirectWrapperUrl(initialUrl)) return;
+
+  const { promise, resolve } = Promise.withResolvers<void>();
+  let settled = false;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    webContents.removeListener("did-navigate", onNavigate);
+    webContents.removeListener("did-redirect-navigation", onRedirect);
+    webContents.removeListener("did-finish-load", onFinishLoad);
+    webContents.removeListener("did-fail-load", onFailLoad);
+    resolve();
+  };
+
+  const checkSettled = () => {
+    if (webContents.isDestroyed()) {
+      finish();
+      return;
+    }
+    const currentUrl = webContents.getURL();
+    if (
+      !isSearchEngineRedirectWrapperUrl(currentUrl) &&
+      !webContents.isLoadingMainFrame()
+    ) {
+      finish();
+    }
+  };
+
+  const onNavigate = () => checkSettled();
+  const onRedirect = (
+    details: Electron.Event<Electron.WebContentsDidRedirectNavigationEventParams>,
+  ) => {
+    if (details.isMainFrame) checkSettled();
+  };
+  const onFinishLoad = () => checkSettled();
+  const onFailLoad = (
+    _event: Electron.Event,
+    _errorCode: number,
+    _errorDescription: string,
+    _validatedURL: string,
+    isMainFrame: boolean,
+  ) => {
+    if (isMainFrame) finish();
+  };
+
+  const timer = setTimeout(finish, REDIRECT_WAIT_TIMEOUT_MS);
+  webContents.on("did-navigate", onNavigate);
+  webContents.on("did-redirect-navigation", onRedirect);
+  webContents.on("did-finish-load", onFinishLoad);
+  webContents.on("did-fail-load", onFailLoad);
+
+  checkSettled();
+  return promise;
 }
 
 // ===== Single Extraction =====
@@ -142,16 +326,66 @@ async function executeSingleExtraction(
     if (state) state.activeTabId = tabId;
     await sessionTabService.setBackendVisibility(tabId, true);
 
-    const domRepresentation = await getFlattenDOM(sessionId, tabId);
+    const tab = sessionTabService.getTab(tabId);
+    if (tab && !tab.webContents.isDestroyed()) {
+      await waitForRedirectIfNeeded(tab.webContents);
+    }
+
+    const domResult = await getFlattenDOM(sessionId, tabId);
+    const webContents =
+      tab && !tab.webContents.isDestroyed() ? tab.webContents : null;
+    const liveUrl = domResult.url ?? (webContents?.getURL() || "");
+    const liveTitle = domResult.title ?? (webContents?.getTitle() || "");
+    const liveFavicon =
+      domResult.faviconUrl ??
+      sessionTabService.getTabMetadata(tabId)?.faviconUrl;
+
+    // Prefer the committed URL from Electron (which reflects all HTTP and JS
+    // redirects). Reject error pages and pages stuck on search-engine wrappers,
+    // SERPs, CAPTCHAs, or consent screens so we never present a bogus
+    // search-engine citation.
+    const landedUrl =
+      isValidDestinationUrl(liveUrl) ? liveUrl
+      : !liveUrl && isValidDestinationUrl(searchResult.url) ? searchResult.url
+      : null;
+
+    if (!landedUrl) {
+      logger.debug("Skipping extraction — did not land on destination URL", {
+        requestedUrl: searchResult.url,
+        landedUrl: liveUrl,
+      });
+      return {
+        url: searchResult.url,
+        title: searchResult.title,
+        summary: i18n.t("agents.extractionFailed", {
+          error: `Landed on non-destination URL: ${liveUrl || "unknown"}`,
+        }),
+        quotes: [],
+        relevant: false,
+      };
+    }
+
+    const cleanedLiveTitle = liveTitle.trim();
+    const resolvedTitle =
+      cleanedLiveTitle && cleanedLiveTitle !== landedUrl ?
+        cleanedLiveTitle
+      : searchResult.title;
+    const resolvedFavicon =
+      liveFavicon && /^(https?:|data:image\/)/i.test(liveFavicon) ?
+        liveFavicon
+      : undefined;
 
     const truncatedDom =
-      domRepresentation.length > 60000 ?
-        domRepresentation.slice(0, 60000) + "\n\n[... content truncated ...]"
-      : domRepresentation;
+      domResult.representation.length > 60000 ?
+        domResult.representation.slice(0, 60000) +
+        "\n\n[... content truncated ...]"
+      : domResult.representation;
 
     logger.debug("DOM received for extraction", {
-      url: searchResult.url,
-      domLength: domRepresentation.length,
+      url: landedUrl,
+      title: resolvedTitle,
+      hasFavicon: Boolean(resolvedFavicon),
+      domLength: domResult.representation.length,
       truncatedLength: truncatedDom.length,
     });
 
@@ -160,7 +394,7 @@ async function executeSingleExtraction(
       messages: [
         {
           role: "user",
-          content: `Research focus: "${focusDescription}"\nSource URL: ${searchResult.url}\nSource title: ${searchResult.title}\n\nPage DOM:\n${truncatedDom}`,
+          content: `Research focus: "${focusDescription}"\nSource URL: ${landedUrl}\nSource title: ${resolvedTitle}\n\nPage DOM:\n${truncatedDom}`,
         },
       ],
       instructions: extractionPrompt,
@@ -193,14 +427,23 @@ async function executeSingleExtraction(
       );
 
     if (toolResult) {
-      const output = toolResult.output as ExtractionResult;
+      const output = toolResult.output as Omit<
+        ExtractionResult,
+        "url" | "title" | "favicon"
+      >;
       logger.debug("Extraction complete", {
-        url: searchResult.url,
+        url: landedUrl,
+        title: resolvedTitle,
+        hasFavicon: Boolean(resolvedFavicon),
         relevant: output.relevant,
       });
       return {
-        ...output,
-        title: searchResult.title,
+        url: landedUrl,
+        title: resolvedTitle,
+        ...(resolvedFavicon && { favicon: resolvedFavicon }),
+        summary: output.summary,
+        quotes: output.quotes,
+        relevant: output.relevant,
       };
     }
 

@@ -25,6 +25,7 @@ export interface GlobalCitationEntry {
   globalIndex: number;
   url: string;
   title: string;
+  favicon?: string;
   summary: string;
   quotes: string[];
 }
