@@ -246,7 +246,7 @@ async function collectDiagnostics(outDir, launchStartedAt) {
   }
 
   // Capture macOS unified log for App Sandbox / AMFI / dyld / crash messages
-  const predicate = `process == "Autai" OR eventMessage CONTAINS "${BUNDLE_ID}"`;
+  const predicate = `process == "Autai" OR eventMessage CONTAINS "${BUNDLE_ID}" OR ((process == "kernel" OR process == "ReportCrash" OR process == "amfid" OR process == "sandboxd") AND eventMessage CONTAINS "Autai")`;
   try {
     const { stdout } = await execFileAsync(
       "log",

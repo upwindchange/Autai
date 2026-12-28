@@ -152,33 +152,13 @@ jobs:
             find release -maxdepth 4 || true
             exit 1
           fi
-          echo "Installing $PKG..."
-          sudo installer -pkg "$PKG" -target / 2>&1 | tee smoke-out/installer.log
-          if [ ! -d /Applications/Autai.app ]; then
-            echo "::error::Expected /Applications/Autai.app after installing $PKG"
-            ls -la /Applications | tee -a smoke-out/installer.log
-            exit 1
-          fi
-          {
-            echo "=== uname / sw_vers ==="
-            uname -a
-            sw_vers
-            echo "=== codesign --verify --deep --strict ==="
-            codesign --verify --deep --strict --verbose=2 /Applications/Autai.app 2>&1 || echo "(codesign --verify exited $?)"
-            echo "=== codesign -d --entitlements :- ==="
-            codesign -d --entitlements :- /Applications/Autai.app 2>&1 || true
-            echo "=== lipo -archs (Autai) ==="
-            lipo -archs /Applications/Autai.app/Contents/MacOS/Autai 2>&1 || true
-            echo "=== lipo -archs (better_sqlite3.node) ==="
-            lipo -archs /Applications/Autai.app/Contents/Resources/app.asar.unpacked/out/main/better_sqlite3.node 2>&1 || true
-            echo "=== embedded.provisionprofile ==="
-            ls -la /Applications/Autai.app/Contents/embedded.provisionprofile 2>&1 || true
-          } > smoke-out/codesign-info.txt
-          cat smoke-out/codesign-info.txt
+          bash scripts/prepare-mas-app.sh "$PKG" smoke-out release
 
       - name: Run MAS bootup smoke test
         run: |
-          node scripts/smoke-mac.mjs --app /Applications/Autai.app --out smoke-out --label mas
+          set -euo pipefail
+          APP_PATH="$(cat smoke-out/app-path.txt)"
+          node scripts/smoke-mac.mjs --app "$APP_PATH" --out smoke-out --label mas
 
       - name: Upload smoke-test artifacts
         if: ${{ !cancelled() && hashFiles('smoke-out/**') != '' }}
