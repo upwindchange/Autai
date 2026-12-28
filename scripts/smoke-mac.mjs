@@ -32,9 +32,14 @@ function parseArgs(argv) {
     timeout: 30,
     settle: 5,
     label: "",
+    expectSandbox: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === "--expect-sandbox") {
+      opts.expectSandbox = true;
+      continue;
+    }
     const eq = arg.indexOf("=");
     const key = eq === -1 ? arg : arg.slice(0, eq);
     const val = eq === -1 ? argv[++i] : arg.slice(eq + 1);
@@ -400,16 +405,25 @@ async function main() {
     outDir,
     launchStartedAt,
   );
+  const containerDataDir = path.join(
+    os.homedir(),
+    `Library/Containers/${BUNDLE_ID}/Data`,
+  );
+  const sandboxContainerCreated = fs.existsSync(containerDataDir);
+  if (ok && opts.expectSandbox && !sandboxContainerCreated) {
+    failureReason = `Expected App Sandbox container at ${containerDataDir}, but it was not created (sandbox may not be active)`;
+  }
 
-  const ok = failureReason === null;
   const result = {
-    ok,
+    ok: failureReason === null,
     label: opts.label || undefined,
     platform: process.platform,
     arch: process.arch,
     osRelease: os.release(),
     execPath,
     port: opts.port,
+    expectSandbox: opts.expectSandbox,
+    sandboxContainerCreated,
     bootMs: uiReadyAt ? uiReadyAt - launchStartedAt : null,
     settleMs: Date.now() - settleStartedAt,
     lastHealth,
@@ -425,9 +439,9 @@ async function main() {
     `${JSON.stringify(result, null, 2)}\n`,
   );
 
-  if (ok) {
+  if (result.ok) {
     console.log(
-      `[smoke] PASS: Autai booted cleanly (uiReady=true in ${result.bootMs}ms) and stayed healthy for ${opts.settle}s.`,
+      `[smoke] PASS: Autai booted cleanly (uiReady=true in ${result.bootMs}ms, sandboxContainer=${sandboxContainerCreated}) and stayed healthy for ${opts.settle}s.`,
     );
     if (collectedLogs.length > 0) {
       console.log(`[smoke] Collected ${collectedLogs.length} app log file(s).`);

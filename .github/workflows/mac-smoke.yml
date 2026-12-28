@@ -1,12 +1,15 @@
 name: macOS Bootup Smoke Test
 
-# Manual-only macOS launch verification on GitHub-hosted macOS runners.
+# Manual-only macOS launch verification on GitHub-hosted macOS runners (no local Mac needed).
 #
 # Modes:
-#   unsigned → builds unpacked Autai.app without signing secrets (works on any branch)
-#   mas      → builds the signed universal MAS .pkg (store-signing environment),
-#              installs it to /Applications/Autai.app, verifies signature/entitlements,
-#              and runs the same bootup smoke test — without uploading to App Store Connect
+#   sandboxed → (default) builds unpacked Autai.app, ad-hoc signs it with real macOS App Sandbox
+#                entitlements (build/entitlements.mas.plist, without restricted Apple portal keys),
+#                and verifies bootup inside real macOS kernel Seatbelt. Works on any branch, no secrets.
+#   unsigned  → builds unpacked unsigned Autai.app and verifies non-sandboxed bootup. Any branch, no secrets.
+#   mas       → builds the signed universal MAS .pkg (store-signing environment), installs & inspects
+#                the production MAS signature/entitlements, then runs an ad-hoc App Sandbox bootup test
+#                on a throwaway copy of that exact universal binary — without uploading to App Store Connect.
 
 on:
   workflow_dispatch:
@@ -15,14 +18,66 @@ on:
         description: "Build variant to launch and test"
         type: choice
         options:
+          - sandboxed
           - unsigned
           - mas
-        default: unsigned
+        default: sandboxed
 
 permissions:
   contents: read
 
 jobs:
+  smoke-sandboxed:
+    if: ${{ inputs.mode == 'sandboxed' }}
+    runs-on: macos-latest
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6.0.10
+        with:
+          version: 11
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Build unpacked macOS app
+        run: |
+          pnpm exec electron-vite build
+          CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac dir --publish never
+
+      - name: Ad-hoc sign app with App Sandbox entitlements
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find release -maxdepth 4 -type d -name 'Autai.app' | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::No Autai.app found under release/"
+            find release -maxdepth 4 || true
+            exit 1
+          fi
+          node scripts/sign-sandbox-adhoc.mjs --app "$APP_PATH"
+
+      - name: Run App Sandbox bootup smoke test
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find release -maxdepth 4 -type d -name 'Autai.app' | head -n 1)"
+          node scripts/smoke-mac.mjs --app "$APP_PATH" --out smoke-out --label sandboxed --expect-sandbox
+
+      - name: Upload smoke-test artifacts
+        if: ${{ !cancelled() && hashFiles('smoke-out/**') != '' }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: mac-smoke-sandboxed
+          path: smoke-out/
+          if-no-files-found: warn
+          retention-days: 14
+
   smoke-unsigned:
     if: ${{ inputs.mode == 'unsigned' }}
     runs-on: macos-latest
@@ -154,11 +209,10 @@ jobs:
           fi
           bash scripts/prepare-mas-app.sh "$PKG" smoke-out release
 
-      - name: Run MAS bootup smoke test
+      - name: Run MAS App Sandbox bootup smoke test
         run: |
-          set -euo pipefail
           APP_PATH="$(cat smoke-out/app-path.txt)"
-          node scripts/smoke-mac.mjs --app "$APP_PATH" --out smoke-out --label mas
+          node scripts/smoke-mac.mjs --app "$APP_PATH" --out smoke-out --label mas-sandboxed --expect-sandbox
 
       - name: Upload smoke-test artifacts
         if: ${{ !cancelled() && hashFiles('smoke-out/**') != '' }}

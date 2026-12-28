@@ -43,17 +43,18 @@ One workflow, four jobs:
 | `check-trigger` | `ubuntu-latest` | Tag push or manual dispatch | Verifies whether a pushed git tag belongs to the main branch (`default_branch`, currently `master`) |
 | `build` | `macos-latest`, `ubuntu-latest`, `windows-latest` (matrix) | New git tag on main branch, or manual dispatch with `build_binaries` ticked | Distributable binaries and `latest*.yml` update feeds as **workflow artifacts** (`--publish never`, never creates a release draft) |
 | `release-draft` | `ubuntu-latest` | New git tag on main branch (after all 3 OS builds succeed) | **Draft GitHub Release** for that exact tag with all built binaries attached |
-| `mac-store` | `macos-latest` | Manual dispatch, `build_mas` ticked | Signed Mac App Store `.pkg` (universal, x64+arm64) as workflow artifact, gated by an automatic MAS bootup smoke test (screenshot + logs uploaded as `mas-smoke-artifacts`), then uploaded to App Store Connect |
+| `mac-store` | `macos-latest` | Manual dispatch, `build_mas` ticked | Signed Mac App Store `.pkg` (universal, x64+arm64) as workflow artifact, gated by an automatic App Sandbox bootup smoke test on the universal binary (screenshot + logs uploaded as `mas-smoke-artifacts`), then uploaded to App Store Connect |
 | `windows-store` | `windows-latest` | Manual dispatch, `build_appx` ticked | Signed Microsoft Store `.appx` as workflow artifact (validated with WACK before upload) |
 
 ## Manual macOS bootup smoke workflow (`.github/workflows/mac-smoke.yml`)
 
 Manual-only (`workflow_dispatch`) bootup check on `macos-latest` for machines without local Apple hardware:
 
-- `mode: unsigned` (default) — builds an unpacked unsigned `Autai.app` on any branch and runs `scripts/smoke-mac.mjs`. No secrets required.
-- `mode: mas` — runs in `store-signing` (restricted to `master` / `v*`), builds and installs the signed universal MAS `.pkg`, verifies `codesign`/entitlements/architectures, and runs `scripts/smoke-mac.mjs` inside App Sandbox **without uploading to App Store Connect**.
+- `mode: sandboxed` (default) — builds an unpacked `Autai.app`, ad-hoc signs it with `build/entitlements.mas.plist` via `scripts/sign-sandbox-adhoc.mjs` (real macOS kernel App Sandbox without restricted Apple portal entitlements), and runs `scripts/smoke-mac.mjs --expect-sandbox`. Works on any branch with no secrets.
+- `mode: unsigned` — builds an unpacked unsigned `Autai.app` on any branch and runs `scripts/smoke-mac.mjs` without App Sandbox. No secrets required.
+- `mode: mas` — runs in `store-signing` (restricted to `master` / `v*`), builds and installs the signed universal MAS `.pkg`, verifies `.pkg`/production `codesign`/entitlements/architectures via `scripts/prepare-mas-app.sh`, then runs an ad-hoc App Sandbox bootup test on a throwaway copy of that exact universal binary **without uploading to App Store Connect**.
 
-Both modes upload `smoke-out/` (screenshot, stdout/stderr, `electron-log` files, `.ips` crash reports, container tree, and macOS unified log) as workflow artifacts on pass or fail.
+Both workflows upload `smoke-out/` / `mas-smoke-out/` (screenshot, stdout/stderr, `electron-log` files, `.ips` crash reports, container tree, and macOS unified log) as workflow artifacts on pass or fail.
 
 All jobs: pnpm 11 + Node 24 (LTS; `better-sqlite3` v13 requires ≥ 22), install
 with `--no-frozen-lockfile` (lockfiles are gitignored in this repo),

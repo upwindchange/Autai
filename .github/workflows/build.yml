@@ -317,11 +317,12 @@ jobs:
           name: mas-packages
           path: release/**/Autai_*_mas_*.pkg
           if-no-files-found: error
-
-      # Installs (or extracts) the freshly built MAS .pkg and verifies the
-      # sandboxed app boots to uiReady=true before allowing upload to App Store
-      # Connect (mirrors the WACK validation gate in windows-store below).
-      - name: Validate MAS launch (bootup smoke test)
+      # Installs & inspects the freshly built MAS .pkg, then ad-hoc sandbox-signs
+      # a throwaway copy of the exact universal binary and verifies it boots to
+      # uiReady=true inside real macOS App Sandbox before uploading to App Store
+      # Connect (production MAS signatures carry restricted entitlements that AMFI
+      # refuses to validate outside the Mac App Store).
+      - name: Validate MAS launch (App Sandbox bootup smoke test)
         run: |
           set -euo pipefail
           mkdir -p mas-smoke-out
@@ -333,7 +334,7 @@ jobs:
           fi
           bash scripts/prepare-mas-app.sh "$PKG" mas-smoke-out release
           APP_PATH="$(cat mas-smoke-out/app-path.txt)"
-          node scripts/smoke-mac.mjs --app "$APP_PATH" --out mas-smoke-out --label mas
+          node scripts/smoke-mac.mjs --app "$APP_PATH" --out mas-smoke-out --label mas-sandboxed --expect-sandbox
 
       # Runs whether the smoke test passes or fails — crash logs and screenshot
       # are the exact artifacts needed when App Store builds fail to launch.
