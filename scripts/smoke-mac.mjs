@@ -410,7 +410,7 @@ async function main() {
     `Library/Containers/${BUNDLE_ID}/Data`,
   );
   const sandboxContainerCreated = fs.existsSync(containerDataDir);
-  if (ok && opts.expectSandbox && !sandboxContainerCreated) {
+  if (failureReason === null && opts.expectSandbox && !sandboxContainerCreated) {
     failureReason = `Expected App Sandbox container at ${containerDataDir}, but it was not created (sandbox may not be active)`;
   }
 
