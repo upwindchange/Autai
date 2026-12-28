@@ -1,24 +1,25 @@
 name: Build
 
-# Single build pipeline, using the official electron-builder GitHub Actions
-# pattern (no wrapper action — the previously used samuelmeuli/action is
-# archived since 2024 and npm/yarn-only).
+# Tag-driven binary build and draft release pipeline, plus manual store builds.
 #
 # Triggers:
-#   pull_request → build matrix, artifacts uploaded (no publish)
-#   tag push     → build matrix + draft GitHub Release via electron-builder
-#                  (publishing the draft stays manual — the release gate)
-#   manual       → optional Mac App Store / Microsoft Store signed packages
-#                  (MAS .pkg then uploads to App Store Connect automatically;
-#                  secrets reference: docs/store-signing.md)
+#   commit / push / PR to main branch → never triggers this workflow (saves Actions runtime)
+#   new git tag on main branch       → build 3-OS binaries + create draft GitHub Release
+#                                      (publishing the draft stays manual — the release gate)
+#   manual (workflow_dispatch)      → optional desktop binary build (no release draft)
+#                                      and/or signed Mac App Store / Microsoft Store packages
+#                                      (MAS .pkg then uploads to App Store Connect automatically;
+#                                      secrets reference: docs/store-signing.md)
 
 on:
-  pull_request:
-    branches: [master]
   push:
-    tags: ['*']
+    tags: ["*"]
   workflow_dispatch:
     inputs:
+      build_binaries:
+        description: "Build desktop binaries (no release draft)"
+        type: boolean
+        default: false
       build_mas:
         description: "Build Mac App Store packages"
         type: boolean
@@ -32,12 +33,77 @@ permissions:
   contents: read
 
 jobs:
+  check-trigger:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+      is_main_tag: ${{ steps.decide.outputs.is_main_tag }}
+    steps:
+      - name: Check out Git repository (tag verification)
+        if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted }}
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether to build and/or draft release
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          IS_DELETED: ${{ github.event.deleted }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
+          BUILD_BINARIES: ${{ inputs.build_binaries }}
+        run: |
+          echo "is_main_tag=false" >> "$GITHUB_OUTPUT"
+          echo "should_build=false" >> "$GITHUB_OUTPUT"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$BUILD_BINARIES" = "true" ]; then
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+              echo "::notice::Manual binary build requested (no release draft will be created)."
+            else
+              echo "Manual dispatch without build_binaries; skipping desktop binary build."
+            fi
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" != "push" ] || [ "$REF_TYPE" != "tag" ]; then
+            echo "Not a git tag push (event=$EVENT_NAME, ref_type=$REF_TYPE); skipping."
+            exit 0
+          fi
+
+          if [ "$IS_DELETED" = "true" ]; then
+            echo "Tag '$REF_NAME' was deleted; skipping."
+            exit 0
+          fi
+
+          MAIN_BRANCH="${DEFAULT_BRANCH:-master}"
+          git fetch --no-tags --prune origin "+refs/heads/${MAIN_BRANCH}:refs/remotes/origin/${MAIN_BRANCH}"
+
+          TAG_COMMIT="$(git rev-parse "refs/tags/${REF_NAME}^{commit}")"
+          MAIN_COMMIT="$(git rev-parse "refs/remotes/origin/${MAIN_BRANCH}")"
+          echo "Tag '${REF_NAME}' resolves to commit ${TAG_COMMIT}"
+          echo "Main branch 'origin/${MAIN_BRANCH}' is at commit ${MAIN_COMMIT}"
+
+          if git merge-base --is-ancestor "$TAG_COMMIT" "$MAIN_COMMIT"; then
+            echo "Tag '${REF_NAME}' is on main branch '${MAIN_BRANCH}'."
+            echo "is_main_tag=true" >> "$GITHUB_OUTPUT"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Tag '${REF_NAME}' (${TAG_COMMIT}) is not on main branch '${MAIN_BRANCH}' (${MAIN_COMMIT}); skipping binary build and release draft."
+          fi
+
   build:
-    # Regular pipeline; skipped when this run is a manual store dispatch.
-    if: ${{ github.event_name != 'workflow_dispatch' }}
+    # Builds distributable binaries only (--publish never). Never creates a release draft;
+    # release drafting is handled exclusively by release-draft on a new git tag on main.
+    needs: check-trigger
+    if: ${{ needs.check-trigger.outputs.should_build == 'true' }}
     runs-on: ${{ matrix.os }}
     permissions:
-      contents: write # GITHUB_TOKEN needs this to create a draft release on tag
+      contents: read
     strategy:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
@@ -63,26 +129,90 @@ jobs:
       - name: Build app bundle
         run: pnpm exec electron-vite build
 
-      - name: Package (PR)
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      # Never publish inside the build job — release drafts are created only by release-draft.
+      - name: Package binaries
         run: pnpm exec electron-builder --publish never
 
-      # On a tag push, electron-builder creates a DRAFT GitHub Release.
-      - name: Package and draft release (tag)
-        if: ${{ startsWith(github.ref, 'refs/tags/') }}
-        run: pnpm exec electron-builder --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Collect only distributable binaries and update feeds (exclude *-unpacked and debug yml).
+      - name: Stage distributable binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find release -maxdepth 2 -type f \( \
+            -name '*.zip' -o \
+            -name '*.dmg' -o \
+            -name '*.AppImage' -o \
+            -name '*.exe' -o \
+            -name '*.blockmap' -o \
+            -name 'latest*.yml' \
+          \) ! -path '*-unpacked/*' -exec cp {} dist/ \;
+          if [ -z "$(ls -A dist)" ]; then
+            echo "::error::No distributable binaries found under release/"
+            exit 1
+          fi
+          ls -lh dist/
 
-      # Also upload to the workflow run (Actions page → Artifacts) on tag
-      # builds, in addition to the draft release electron-builder creates.
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7.0.1
         with:
           name: release_${{ matrix.os }}
-          path: release/
+          path: dist/
+          if-no-files-found: error
           retention-days: 5
 
+  release-draft:
+    # Runs ONLY when triggered by a new git tag on the main branch and all 3 OS builds succeeded.
+    needs: [check-trigger, build]
+    if: ${{ needs.check-trigger.outputs.is_main_tag == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7.0.0
+        with:
+          pattern: release_*
+          path: dist
+          merge-multiple: true
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=(dist/*)
+          shopt -u nullglob
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::error::No build artifacts found in dist/"
+            exit 1
+          fi
+          echo "Artifacts to attach to draft release ${TAG}:"
+          ls -lh dist/
+
+          PRERELEASE_FLAG=""
+          shopt -s nocasematch
+          if [[ "$TAG" =~ -(alpha|beta|rc)[0-9.-]*$ ]]; then
+            PRERELEASE_FLAG="true"
+          fi
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+            if [ "$IS_DRAFT" != "true" ]; then
+              echo "::error::GitHub Release for tag '${TAG}' already exists and is already published; refusing to modify it."
+              exit 1
+            fi
+            echo "Draft release for '${TAG}' already exists; uploading built binaries."
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${FILES[@]}"
+          else
+            CREATE_ARGS=(--repo "$GITHUB_REPOSITORY" --title "$TAG" --draft --generate-notes)
+            if [ -n "$PRERELEASE_FLAG" ]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            gh release create "$TAG" --verify-tag "${CREATE_ARGS[@]}" "${FILES[@]}"
+          fi
   mac-store:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_mas }}
     runs-on: macos-latest

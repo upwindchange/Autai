@@ -5,17 +5,20 @@ where artifacts land, and the one-time GitHub setup you need.
 
 ## Map of the system
 
-```
                     ┌──────────────────────────────────────────────┐
                     │ .github/workflows/build.yml  ("Build")       │
                     ├──────────────────────────────────────────────┤
-  pull_request ────▶│ job: build (3-OS matrix)                     │
-  tag push    ────▶│   PR:  package, upload artifacts              │
-                    │   tag: package, upload to DRAFT GitHub       │
-                    │        Release (manual publish = the gate)   │
+  commit/push/PR ─▶│ (ignored — does not trigger a build)         │
                     │                                              │
-  workflow_dispatch ▶│ job: mac-store      (signed .pkg, optional)  │
-  (manual, toggles) │ job: windows-store  (signed .appx, optional) │
+  new git tag on ─▶│ job: check-trigger (verify tag is on main)   │
+  main branch      │ job: build (3-OS matrix, --publish never)    │
+                    │ job: release-draft (draft GitHub Release    │
+                    │      for the tag; manual publish = the gate) │
+                    │                                              │
+  workflow_dispatch▶│ job: build (if build_binaries ticked;       │
+  (manual, toggles) │      artifacts only, no release draft)       │
+                    │ job: mac-store      (signed .pkg, optional)  │
+                    │ job: windows-store  (signed .appx, optional) │
                     └──────────────────────────────────────────────┘
                                         │
               published GitHub Release │ artifact download (stores)
@@ -33,11 +36,13 @@ where artifacts land, and the one-time GitHub setup you need.
 
 ## The Build workflow (`.github/workflows/build.yml`)
 
-One workflow, three jobs, mutually exclusive by trigger:
+One workflow, four jobs:
 
 | Job | Runs on | Trigger | Output |
 |---|---|---|---|
-| `build` | `macos-latest`, `ubuntu-latest`, `windows-latest` (matrix) | PR to `master`, or any tag push | PR: zips/installers as **workflow artifacts**. Tag: same installers uploaded to a **draft GitHub Release** |
+| `check-trigger` | `ubuntu-latest` | Tag push or manual dispatch | Verifies whether a pushed git tag belongs to the main branch (`default_branch`, currently `master`) |
+| `build` | `macos-latest`, `ubuntu-latest`, `windows-latest` (matrix) | New git tag on main branch, or manual dispatch with `build_binaries` ticked | Distributable binaries and `latest*.yml` update feeds as **workflow artifacts** (`--publish never`, never creates a release draft) |
+| `release-draft` | `ubuntu-latest` | New git tag on main branch (after all 3 OS builds succeed) | **Draft GitHub Release** for that exact tag with all built binaries attached |
 | `mac-store` | `macos-latest` | Manual dispatch, `build_mas` ticked | Signed Mac App Store `.pkg` (universal, x64+arm64) as workflow artifact **and uploaded to App Store Connect** |
 | `windows-store` | `windows-latest` | Manual dispatch, `build_appx` ticked | Signed Microsoft Store `.appx` as workflow artifact |
 
@@ -51,33 +56,39 @@ package, so no native rebuild ever runs in CI.
 
 Three different places depending on the pipeline — this trips people up:
 
-### 1. Workflow artifacts (PRs and store jobs)
+### 1. Workflow artifacts (desktop builds and store jobs)
 
 **GitHub → repo → Actions tab → click any run → scroll to "Artifacts"
 section.**
 
-- Named `release_<os>` (PR builds), `mas-packages`, `appx-packages`.
-- Retention: **5 days** for PR artifacts (`retention-days: 5`); store
+- Named `release_<os>` (desktop binary builds), `mas-packages`, `appx-packages`.
+- Retention: **5 days** for desktop build artifacts (`retention-days: 5`); store
   artifacts use the repo default (90 days).
-- Download = a zip of the `release/` output directory: installers plus
-  `*-unpacked` folders for inspection.
+- Download = a flat zip of distributable installers/binaries and `latest*.yml`
+  update feeds (unpacked `*-unpacked` directories and debug YAMLs are excluded).
 - Authenticated GitHub users with repo access only — this is not a
   distribution channel.
 
-### 2. GitHub Releases (tag pushes — the real distribution)
+### 2. GitHub Releases (new git tags on main branch — the real distribution)
 
 **GitHub → repo → Releases (or directly: `github.com/upwindchange/Autai/releases`)**
 
-- Tag push → electron-builder creates a **draft** release containing every
-  installer (NSIS exe, AppImage, mac zip) plus `latest*.yml` update feeds.
+- Triggered **only** when a new git tag is pushed whose commit is on the main
+  branch (`master`). Commits, pushes, and PR merges into `master` do not build,
+  and non-release builds (such as manual `build_binaries` or store builds) never
+  create a release draft.
+- Once all 3 OS builds succeed (`--publish never`), the `release-draft` job
+  creates a **draft** release for the exact pushed tag containing every
+  installer (NSIS exe, AppImage, mac zip), `.blockmap` files, and `latest*.yml`
+  update feeds.
 - Drafts are visible only to you. **Review it, then click "Publish
   release"** — that click is the release gate; nothing ships without it.
 - Once published, this is what users download and what in-app updates read
   (next section).
 - Recommended release flow:
-  1. Bump `version` in `package.json`, commit.
-  2. `git tag v0.0.6 && git push origin v0.0.6`.
-  3. Wait for the Actions matrix to go green.
+  1. On `master`, bump `version` in `package.json`, commit, and push to `master`.
+  2. Push a new git tag: `git tag v0.0.6 && git push origin v0.0.6`.
+  3. Wait for the Actions `build` matrix and `release-draft` job to go green.
   4. Releases → draft → verify artifacts → **Publish**.
 
 ### 3. In-app update notification (users' machines)
@@ -119,7 +130,9 @@ renewals/contingencies:
 
 | Capability | Have? | Where |
 |---|---|---|
-| Automatic build on PR/tag | ✅ | `build` job |
+| Automatic build on PR/push | ❌ (disabled on purpose to save Actions runtime) | — |
+| Build binaries + draft release on main-branch tag | ✅ | `check-trigger` → `build` → `release-draft` |
+| Manual binary build without release draft | ✅ | `workflow_dispatch` → `build_binaries` |
 | In-app update notification | ✅ | `src/main/update.ts` — check + toast only, no download (store-policy compliant) |
 | Manual publish gate | ✅ | GitHub Releases UI (by design) |
 | Local all-platform packaging | ✅ | `pnpm build:all` (`scripts/build-all-platforms.mjs`) |

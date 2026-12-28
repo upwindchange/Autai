@@ -62,6 +62,7 @@
   "publish": {
     "provider": "github",
     "owner": "upwindchange",
-    "repo": "Autai"
+    "repo": "Autai",
+    "releaseType": "draft"
   }
 }
