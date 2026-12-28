@@ -31,6 +31,7 @@ export class ApiServer {
   private server: ServerType | null = null;
   private port: number = 0;
   private logger = log.scope("ApiServer");
+  private uiReady: boolean = false;
 
   constructor() {
     this.app = new Hono();
@@ -101,7 +102,7 @@ export class ApiServer {
 
     // Health check endpoint
     this.app.get("/health", (c) => {
-      return c.json({ status: "ok", port: this.port });
+      return c.json({ status: "ok", port: this.port, uiReady: this.uiReady });
     });
   }
 
@@ -178,6 +179,8 @@ export class ApiServer {
   getPort(): number {
     return this.port;
   }
+  setUiReady(ready: boolean): void {
+    this.uiReady = ready;
+  }
 }
-
 export const apiServer = new ApiServer();

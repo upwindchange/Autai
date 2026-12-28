@@ -23,7 +23,7 @@ import { initializeTelemetry, shutdownTelemetry } from "@agents/utils";
 import * as registry from "@agents/providers/registry";
 import { eventBus } from "@/utils/eventBus";
 import { searchService } from "@/services/searchService";
-import { hasRemoteOverride, hostOverride, isFrameless, portOverride, windowSizeOverride } from "./cli";
+import { hasRemoteOverride, hostOverride, isFrameless, portOverride, smokePortOverride, windowSizeOverride } from "./cli";
 import { initializeDatabase, closeDatabase } from "@/db";
 import { initI18n, i18n } from "@/i18n";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -186,6 +186,22 @@ async function createWindow(splash?: BrowserWindow) {
   } else {
     win.loadFile(indexHtml, { query });
   }
+  win.webContents.on(
+    "did-fail-load",
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (isMainFrame) {
+        logger.error("Main window failed to load", {
+          errorCode,
+          errorDescription,
+          validatedURL,
+        });
+      }
+    },
+  );
+
+  win.webContents.on("render-process-gone", (_event, details) => {
+    logger.error("Renderer process gone", details);
+  });
 
   // `did-finish-load` fires on EVERY load — including later renderer reloads
   // (Ctrl+R, dev HMR, CDP). By then the boot splash may already be destroyed
@@ -197,6 +213,7 @@ async function createWindow(splash?: BrowserWindow) {
     }
     if (win && !win.isDestroyed()) {
       win.show();
+      apiServer.setUiReady(true);
       // Role-based menu items (zoom, reload, devtools, …) act on the focused
       // webContents and are disabled while none has focus. At startup the main
       // window's page isn't focused, so they stay disabled until the user
@@ -213,106 +230,145 @@ async function createWindow(splash?: BrowserWindow) {
 }
 
 app.whenReady().then(async () => {
-  // Show splash screen immediately — wait for it to paint before doing any work
-  const splash = new BrowserWindow({
-    width: 400,
-    height: 240,
-    frame: false,
-    transparent: true,
-    resizable: false,
-    center: true,
-    icon: appIcon,
-  });
-  splash.loadFile(splashHtml);
-  await new Promise<void>((resolve) =>
-    splash.webContents.on("did-finish-load", () => resolve()),
-  );
+  let splash: BrowserWindow | undefined;
+  try {
+    // Initialize electron-log BEFORE creating the splash window so any early
+    // startup crash (missing resource, sandbox denial, native binding, DB
+    // migration) is written to both console and file instead of hanging.
+    log.initialize();
+    try {
+      const userDataPath = app.getPath("userData");
+      const logPath = path.join(userDataPath, "logs");
+      log.transports.file.resolvePathFn = () => {
+        const date = new Date().toISOString().split("T")[0];
+        const filename = app.isPackaged ? `main-${date}.log` : "main.log";
+        return path.join(logPath, filename);
+      };
+      log.transports.file.level = app.isPackaged ? "info" : "debug";
+      log.transports.console.level = app.isPackaged ? "info" : "debug";
+      log.transports.ipc.level = app.isPackaged ? "info" : "debug";
+    } catch (logInitErr) {
+      console.error("[Autai] Failed to configure log file path:", logInitErr);
+    }
+    log.errorHandler.startCatching({ showDialog: false });
 
-  const updateSplashStatus = (text: string) => {
-    splash.webContents.executeJavaScript(
-      `document.getElementById('status').textContent = '${text.replace(/'/g, "\\'")}'`,
+    logger.info("Application starting", {
+      version: app.getVersion(),
+      packaged: app.isPackaged,
+      platform: process.platform,
+      arch: process.arch,
+      smokePort: smokePortOverride(),
+    });
+
+    // Show splash screen immediately — wait for it to paint before doing any work
+    splash = new BrowserWindow({
+      width: 400,
+      height: 240,
+      frame: false,
+      transparent: true,
+      resizable: false,
+    });
+    const { promise: splashLoaded, resolve: resolveSplash, reject: rejectSplash } =
+      Promise.withResolvers<void>();
+    splash.webContents.once("did-finish-load", () => resolveSplash());
+    splash.webContents.once(
+      "did-fail-load",
+      (_event, errorCode, errorDescription) => {
+        rejectSplash(
+          new Error(
+            `Splash screen failed to load (${errorCode}): ${errorDescription}`,
+          ),
+        );
+      },
     );
-  };
+    splash.loadFile(splashHtml);
+    await splashLoaded;
 
-  // Initialize electron-log
-  log.initialize();
+    const updateSplashStatus = (text: string) => {
+      if (!splash || splash.isDestroyed()) return;
+      splash.webContents
+        .executeJavaScript(
+          `document.getElementById('status').textContent = '${text.replace(/'/g, "\\'")}'`,
+        )
+        .catch(() => {});
+    };
 
-  // Configure log file path
-  const userDataPath = app.getPath("userData");
-  const logPath = path.join(userDataPath, "logs");
+    // Initialize database (single connection, runs Drizzle migrations)
+    updateSplashStatus("Initializing database...");
+    initializeDatabase();
 
-  log.transports.file.resolvePathFn = () => {
-    const date = new Date().toISOString().split("T")[0];
-    const filename = app.isPackaged ? `main-${date}.log` : "main.log";
-    return path.join(logPath, filename);
-  };
-  // Initialize database (single connection, runs Drizzle migrations)
-  updateSplashStatus("Initializing database...");
-  initializeDatabase();
+    // Crash recovery: demote in-progress chapter statuses left frozen by a
+    // previous process that died mid-run (power loss / crash / force-quit) to
+    // `error` so they become ordinary retryable rows. Must run BEFORE any
+    // scheduler can start a runner (those would re-freeze the rows).
+    storyBackendService.sweepStaleInProgress();
+    searchService.initialize();
+    threadPersistenceService.initialize();
 
-  // Crash recovery: demote in-progress chapter statuses left frozen by a
-  // previous process that died mid-run (power loss / crash / force-quit) to
-  // `error` so they become ordinary retryable rows. Must run BEFORE any
-  // scheduler can start a runner (those would re-freeze the rows).
-  storyBackendService.sweepStaleInProgress();
-  searchService.initialize();
-  threadPersistenceService.initialize();
+    // Load settings from database
+    settingsService.initialize();
 
-  // Load settings from database
-  settingsService.initialize();
+    // Load remote-access auth state (owner password + purge expired sessions)
+    authService.initialize();
 
-  // Load remote-access auth state (owner password + purge expired sessions)
-  authService.initialize();
+    // Initialize i18n with saved language
+    initI18n(settingsService.settings.language || "en");
 
-  // Initialize i18n with saved language
-  initI18n(settingsService.settings.language || "en");
+    // Initialize provider registry (reads TOML files)
+    const providersPath = path.join(resourcesBase, "providers");
+    registry.initialize(providersPath);
 
-  // Initialize provider registry (reads TOML files)
-  const providersPath = path.join(resourcesBase, "providers");
-  registry.initialize(providersPath);
+    // Initialize thread intelligence (seeds default tags if first launch)
+    threadIntelligenceService.initialize();
 
-  // Initialize thread intelligence (seeds default tags if first launch)
-  threadIntelligenceService.initialize();
+    // Apply saved log level from settings or use defaults
+    const logLevel =
+      settingsService.settings.logLevel || (app.isPackaged ? "info" : "debug");
+    // electron-log accepts string literals for log levels
+    log.transports.file.level = logLevel as LogLevel;
+    log.transports.console.level = logLevel as LogLevel;
+    log.transports.ipc.level = logLevel as LogLevel;
 
-  // Set log levels from settings or use defaults
-  const logLevel =
-    settingsService.settings.logLevel || (app.isPackaged ? "info" : "debug");
-  // electron-log accepts string literals for log levels
-  log.transports.file.level = logLevel as LogLevel;
-  log.transports.console.level = logLevel as LogLevel;
-  log.transports.ipc.level = logLevel as LogLevel;
+    // Initialize telemetry (must be done after settings are loaded)
+    initializeTelemetry();
 
-  logger.info("Application starting", { version: app.getVersion() });
+    // Start API server — host/port come from the connection settings. Standalone
+    // always binds 127.0.0.1 on a random port (or --smoke-port for CI bootup
+    // checks); Remote Access binds the configured host/port (default
+    // 0.0.0.0:8787) so browsers on the network can reach it. The --remote CLI
+    // flag forces Remote Access for this run without touching the persisted
+    // settings; --host/--port override the saved bind for this run
+    // (--host/--port are inert without --remote).
+    updateSplashStatus("Starting API server...");
+    const connCfg = settingsService.settings;
+    const isRemote = settingsService.effectiveServerMode === "remote";
+    const host =
+      isRemote ?
+        (hostOverride() ?? (connCfg.serverHost.trim() || "0.0.0.0"))
+      : "127.0.0.1";
+    const port =
+      isRemote ? (portOverride() ?? (connCfg.serverPort || 8787))
+      : (smokePortOverride() ?? 0);
+    currentApiPort = await apiServer.start({
+      host,
+      port,
+      staticRoot: RENDERER_DIST,
+    });
+    logger.info(
+      `API server running on http://${host}:${currentApiPort} (${settingsService.effectiveServerMode})`,
+    );
 
-  // Initialize telemetry (must be done after settings are loaded)
-  initializeTelemetry();
-
-  // Start API server — host/port come from the connection settings. Standalone
-  // always binds 127.0.0.1 on a random port; Remote Access binds the configured
-  // host/port (default 0.0.0.0:8787) so browsers on the network can reach it.
-  // The --remote CLI flag forces Remote Access for this run without touching
-  // the persisted settings; --host/--port override the saved bind for this run
-  // (--host/--port are inert without --remote).
-  updateSplashStatus("Starting API server...");
-  const connCfg = settingsService.settings;
-  const isRemote = settingsService.effectiveServerMode === "remote";
-  const host =
-    isRemote ?
-      (hostOverride() ?? (connCfg.serverHost.trim() || "0.0.0.0"))
-    : "127.0.0.1";
-  const port = isRemote ? (portOverride() ?? (connCfg.serverPort || 8787)) : 0;
-  currentApiPort = await apiServer.start({
-    host,
-    port,
-    staticRoot: RENDERER_DIST,
-  });
-  logger.info(
-    `API server running on http://${host}:${currentApiPort} (${settingsService.effectiveServerMode})`,
-  );
-
-  // Start window
-  updateSplashStatus("Loading interface...");
-  createWindow(splash);
+    // Start window
+    updateSplashStatus("Loading interface...");
+    await createWindow(splash);
+  } catch (error) {
+    logger.error("Application startup failed", error);
+    console.error("[Autai] Application startup failed:", error);
+    if (splash && !splash.isDestroyed()) {
+      splash.close();
+    }
+    app.exit(1);
+  }
 });
 
 app.on("window-all-closed", () => {

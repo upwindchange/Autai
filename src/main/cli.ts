@@ -13,7 +13,8 @@
  * <WxH>` / `--window-size=<WxH>` pins the main window's client size (e.g.
  * `--window-size=1440x900` captures as 2880x1800 on a 2x Retina display),
  * and `--frameless` hides the OS window chrome so captures contain app UI
- * only.
+ * only. `--smoke-port <n>` pins the standalone loopback API port for CI
+ * bootup checks without switching into Remote Access mode.
  *
  * Dev runs go through electron-vite, which forwards arguments after `--` to
  * the Electron binary, e.g.:
@@ -29,6 +30,7 @@ const HOST_FLAG = "--host";
 const PORT_FLAG = "--port";
 const WINDOW_SIZE_FLAG = "--window-size";
 const FRAMELESS_FLAG = "--frameless";
+const SMOKE_PORT_FLAG = "--smoke-port";
 
 const parsed = (() => {
   let remote = false;
@@ -36,7 +38,7 @@ const parsed = (() => {
   let port: number | undefined;
   let windowSize: { width: number; height: number } | undefined;
   let frameless = false;
-
+  let smokePort: number | undefined;
   // argv without the override tokens — for app.relaunch(), which otherwise
   // replays the current command line and would keep the overrides active. A
   // stripped flag VALUE must go too: left behind, it would survive relaunch as
@@ -94,7 +96,27 @@ const parsed = (() => {
       }
       continue;
     }
-
+    // --smoke-port <n> / --smoke-port=<n>, valid only in 1-65535. Pins the
+    // standalone 127.0.0.1 port so CI bootup probes can poll /health without
+    // flipping the app into Remote Access mode.
+    if (arg === SMOKE_PORT_FLAG || arg.startsWith(`${SMOKE_PORT_FLAG}=`)) {
+      const raw =
+        arg === SMOKE_PORT_FLAG ?
+          args[i + 1] && !args[i + 1].startsWith("--") ?
+            args[i + 1]
+          : undefined
+        : arg.slice(SMOKE_PORT_FLAG.length + 1);
+      if (arg === SMOKE_PORT_FLAG && raw !== undefined) i++;
+      const n = raw === undefined ? NaN : parseInt(raw, 10);
+      if (!isNaN(n) && n >= 1 && n <= 65535) {
+        smokePort = n;
+      } else {
+        logger.warn(
+          `Ignoring invalid ${SMOKE_PORT_FLAG} value: ${raw ?? "(missing)"}`,
+        );
+      }
+      continue;
+    }
     // --frameless: hide OS window chrome (screenshot capture aid).
     if (arg === FRAMELESS_FLAG) {
       frameless = true;
@@ -127,7 +149,7 @@ const parsed = (() => {
     stripped.push(arg);
   }
 
-  return { remote, host, port, windowSize, frameless, stripped };
+  return { remote, host, port, windowSize, frameless, smokePort, stripped };
 })();
 
 export function hasRemoteOverride(): boolean {
@@ -143,8 +165,10 @@ export function hostOverride(): string | undefined {
 export function portOverride(): number | undefined {
   return parsed.port;
 }
-
-/** argv without the override flags and their values — see the scanner above. */
+/** `--smoke-port` value for this run, if given and valid (1-65535). */
+export function smokePortOverride(): number | undefined {
+  return parsed.smokePort;
+}
 export function argvWithoutOverrides(): string[] {
   return parsed.stripped;
 }

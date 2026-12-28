@@ -317,6 +317,53 @@ jobs:
           name: mas-packages
           path: release/**/Autai_*_mas_*.pkg
           if-no-files-found: error
+      # Installs the freshly built MAS .pkg and verifies the sandboxed app boots
+      # to uiReady=true before allowing upload to App Store Connect (mirrors the
+      # WACK validation gate in windows-store below).
+      - name: Validate MAS launch (bootup smoke test)
+        run: |
+          set -euo pipefail
+          mkdir -p mas-smoke-out
+          PKG="$(find release -type f -name 'Autai_*_mas_*.pkg' | head -n 1)"
+          if [ -z "$PKG" ]; then
+            echo "::error::No MAS pkg found under release/"
+            find release -maxdepth 4 || true
+            exit 1
+          fi
+          echo "Installing $PKG..."
+          sudo installer -pkg "$PKG" -target / 2>&1 | tee mas-smoke-out/installer.log
+          if [ ! -d /Applications/Autai.app ]; then
+            echo "::error::Expected /Applications/Autai.app after installing $PKG"
+            ls -la /Applications | tee -a mas-smoke-out/installer.log
+            exit 1
+          fi
+          {
+            echo "=== uname / sw_vers ==="
+            uname -a
+            sw_vers
+            echo "=== codesign --verify --deep --strict ==="
+            codesign --verify --deep --strict --verbose=2 /Applications/Autai.app 2>&1 || echo "(codesign --verify exited $?)"
+            echo "=== codesign -d --entitlements :- ==="
+            codesign -d --entitlements :- /Applications/Autai.app 2>&1 || true
+            echo "=== lipo -archs (Autai) ==="
+            lipo -archs /Applications/Autai.app/Contents/MacOS/Autai 2>&1 || true
+            echo "=== lipo -archs (better_sqlite3.node) ==="
+            lipo -archs /Applications/Autai.app/Contents/Resources/app.asar.unpacked/out/main/better_sqlite3.node 2>&1 || true
+            echo "=== embedded.provisionprofile ==="
+            ls -la /Applications/Autai.app/Contents/embedded.provisionprofile 2>&1 || true
+          } > mas-smoke-out/codesign-info.txt
+          cat mas-smoke-out/codesign-info.txt
+          node scripts/smoke-mac.mjs --app /Applications/Autai.app --out mas-smoke-out --label mas
+
+      # Runs whether the smoke test passes or fails — crash logs and screenshot
+      # are the exact artifacts needed when App Store builds fail to launch.
+      - name: Upload MAS smoke-test artifacts
+        if: ${{ !cancelled() && hashFiles('mas-smoke-out/**') != '' }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: mas-smoke-artifacts
+          path: mas-smoke-out/
+          if-no-files-found: warn
 
       # Uploads the signed universal pkg to App Store Connect with API-key
       # JWT auth (ASC_* secrets: docs/store-signing.md). Skip-on-empty guard

@@ -15,6 +15,7 @@ argv so relaunched runs are flag-free.
 | `--port <n>` | Remote Access port for this run, 1–65535 (saved default: `8787`). Inert without `--remote`. |
 | `--window-size <WxH>` | Pin the main window's client size, e.g. `--window-size=1440x900`. Screenshot capture aid. |
 | `--frameless` | Hide OS window chrome (title bar, traffic lights). Screenshot capture aid. |
+| `--smoke-port <n>` | Pin the standalone `127.0.0.1` API port (1–65535) for CI bootup probes without enabling `--remote`. |
 
 ### Development
 
