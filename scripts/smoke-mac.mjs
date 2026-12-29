@@ -31,15 +31,9 @@ function parseArgs(argv) {
     port: 17878,
     timeout: 30,
     settle: 5,
-    label: "",
-    expectSandbox: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--expect-sandbox") {
-      opts.expectSandbox = true;
-      continue;
-    }
     const eq = arg.indexOf("=");
     const key = eq === -1 ? arg : arg.slice(0, eq);
     const val = eq === -1 ? argv[++i] : arg.slice(eq + 1);
@@ -503,6 +497,7 @@ async function main() {
     }
     console.error(`[smoke] Diagnostics saved to ${outDir}`);
     process.exit(1);
+  }
 }
 
 main().catch((err) => {
