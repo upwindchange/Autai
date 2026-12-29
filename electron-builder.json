@@ -45,7 +45,7 @@
   },
   "mas": {
     "entitlements": "build/entitlements.mas.plist",
-    "entitlementsInherit": "build/entitlements.mas.plist",
+    "entitlementsInherit": "build/entitlements.mas.inherit.plist",
     "provisioningProfile": "build/Autai.provisionprofile",
     "hardenedRuntime": false,
     "gatekeeperAssess": false,

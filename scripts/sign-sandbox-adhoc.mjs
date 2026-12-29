@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
  * Ad-hoc signs an Autai.app bundle with real macOS App Sandbox entitlements
- * (com.apple.security.app-sandbox = true) and NO restricted Apple portal
- * entitlements (application-identifier, team-identifier, application-groups).
+ * (`build/entitlements.mas.plist` on the main app and
+ * `build/entitlements.mas.inherit.plist` on child helper apps) and NO restricted
+ * Apple portal entitlements (application-identifier, team-identifier,
+ * application-groups).
  *
  * Why this exists:
  *   Production Mac App Store signed apps (`3rd Party Mac Developer Application`
@@ -10,19 +12,18 @@
  *   macOS AMFI / taskgated-helper refuses to validate outside the Mac App Store
  *   (SIGKILL Code Signature Invalid, CPProfileManager Code=-215).
  *
- *   Re-signing a throwaway copy ad-hoc with the exact sandbox entitlements from
+ *   Re-signing a copy ad-hoc with the exact sandbox entitlements from
  *   `build/entitlements.mas.plist` (plus `com.apple.security.inherit` on child
- *   helpers) and stripping any production `embedded.provisionprofile` lets the
- *   exact same Electron + better-sqlite3 universal binary launch locally under
- *   real macOS kernel App Sandbox (Seatbelt) without needing Apple signing
- *   certificates on CI.
+ *   helpers from `build/entitlements.mas.inherit.plist`) and stripping any
+ *   production `embedded.provisionprofile` lets the exact same Electron +
+ *   better-sqlite3 binary launch locally under real macOS kernel App Sandbox
+ *   (Seatbelt) without needing Apple signing certificates on CI.
  *
  * Usage:
  *   node scripts/sign-sandbox-adhoc.mjs --app /path/to/Autai.app [--copy-to /tmp/Autai-sandbox-test.app]
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -30,6 +31,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const DEFAULT_ENTITLEMENTS = path.join(REPO_ROOT, "build", "entitlements.mas.plist");
+const DEFAULT_CHILD_ENTITLEMENTS = path.join(REPO_ROOT, "build", "entitlements.mas.inherit.plist");
 
 // Mach-O / Universal (FAT) magic numbers in big-endian 32-bit representation.
 const MACHO_MAGICS = new Set([
@@ -43,26 +45,13 @@ const MACHO_MAGICS = new Set([
   0xbfbafeca, // FAT64 LE
 ]);
 
-const CHILD_ENTITLEMENTS_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.app-sandbox</key>
-  <true/>
-  <key>com.apple.security.inherit</key>
-  <true/>
-  <key>com.apple.security.cs.allow-jit</key>
-  <true/>
-  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-  <true/>
-  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
-  <true/>
-</dict>
-</plist>
-`;
-
 function parseArgs(argv) {
-  const opts = { app: "", copyTo: "", entitlements: DEFAULT_ENTITLEMENTS };
+  const opts = {
+    app: "",
+    copyTo: "",
+    entitlements: DEFAULT_ENTITLEMENTS,
+    childEntitlements: DEFAULT_CHILD_ENTITLEMENTS,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const eq = arg.indexOf("=");
@@ -71,6 +60,7 @@ function parseArgs(argv) {
     if (key === "--app") opts.app = val ?? "";
     else if (key === "--copy-to") opts.copyTo = val ?? "";
     else if (key === "--entitlements") opts.entitlements = val ?? "";
+    else if (key === "--child-entitlements") opts.childEntitlements = val ?? "";
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if (!opts.app) {
@@ -98,7 +88,7 @@ function collectSignTargets(appBundlePath) {
   const contentsDir = path.join(appBundlePath, "Contents");
   const targets = [];
 
-  function walk(dir) {
+  function walk(dir, insideNestedAppMacOS) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) continue;
@@ -107,11 +97,16 @@ function collectSignTargets(appBundlePath) {
           fs.rmSync(full, { force: true });
           continue;
         }
+        // Skip signing a nested helper .app's main executable without
+        // entitlements; signing the child .app bundle itself with
+        // --entitlements child.plist signs both the bundle and its executable.
+        if (insideNestedAppMacOS) continue;
         if (isMachO(full)) {
           targets.push({ path: full, kind: "binary" });
         }
       } else if (entry.isDirectory()) {
-        walk(full);
+        const isNestedAppMacOS = insideNestedAppMacOS || (entry.name === "MacOS" && dir.endsWith(".app") && dir !== appBundlePath);
+        walk(full, isNestedAppMacOS);
         if (entry.name.endsWith(".framework")) {
           targets.push({ path: full, kind: "framework" });
         } else if (entry.name.endsWith(".app")) {
@@ -121,7 +116,7 @@ function collectSignTargets(appBundlePath) {
     }
   }
 
-  walk(contentsDir);
+  walk(contentsDir, false);
   // Sign deepest paths first, top-level .app bundle last (Apple codesign order).
   targets.sort((a, b) => b.path.split(path.sep).length - a.path.split(path.sep).length);
   targets.push({ path: appBundlePath, kind: "main-app" });
@@ -132,16 +127,28 @@ function runCodesign(args) {
   execFileSync("/usr/bin/codesign", args, { stdio: "inherit" });
 }
 
+function dumpEntitlements(targetPath) {
+  return execFileSync(
+    "/usr/bin/codesign",
+    ["-d", "--entitlements", "-", targetPath],
+    { encoding: "utf8" },
+  );
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const sourceApp = path.resolve(opts.app);
   const entitlementsPath = path.resolve(opts.entitlements);
+  const childEntitlementsPath = path.resolve(opts.childEntitlements);
 
   if (!fs.existsSync(sourceApp)) {
     throw new Error(`App bundle does not exist: ${sourceApp}`);
   }
   if (!fs.existsSync(entitlementsPath)) {
     throw new Error(`Entitlements plist not found: ${entitlementsPath}`);
+  }
+  if (!fs.existsSync(childEntitlementsPath)) {
+    throw new Error(`Child entitlements plist not found: ${childEntitlementsPath}`);
   }
 
   let targetApp = sourceApp;
@@ -170,45 +177,52 @@ function main() {
     );
   }
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "autai-sandbox-ent-"));
-  const childEntitlementsPath = path.join(tmpDir, "child.plist");
-  fs.writeFileSync(childEntitlementsPath, CHILD_ENTITLEMENTS_PLIST, "utf8");
+  const targets = collectSignTargets(targetApp);
+  const childApps = targets.filter((t) => t.kind === "child-app");
+  console.log(`[sign-sandbox] Ad-hoc signing ${targets.length} target(s) inside ${targetApp}`);
 
-  try {
-    const targets = collectSignTargets(targetApp);
-    console.log(`[sign-sandbox] Ad-hoc signing ${targets.length} target(s) inside ${targetApp}`);
-
-    for (const target of targets) {
-      const args = ["--sign", "-", "--force", "--timestamp=none"];
-      if (target.kind === "child-app") {
-        args.push("--entitlements", childEntitlementsPath);
-      } else if (target.kind === "main-app") {
-        args.push("--entitlements", entitlementsPath);
-      }
-      args.push(target.path);
-      runCodesign(args);
+  for (const target of targets) {
+    const args = ["--sign", "-", "--force", "--timestamp=none"];
+    if (target.kind === "child-app") {
+      args.push("--entitlements", childEntitlementsPath);
+    } else if (target.kind === "main-app") {
+      args.push("--entitlements", entitlementsPath);
     }
-
-    console.log("[sign-sandbox] Verifying signature with codesign --verify --deep --strict...");
-    runCodesign(["--verify", "--deep", "--strict", "--verbose=2", targetApp]);
-
-    const entitlementsDump = execFileSync(
-      "/usr/bin/codesign",
-      ["-d", "--entitlements", "-", targetApp],
-      { encoding: "utf8" },
-    );
-    console.log("[sign-sandbox] Signed entitlements:");
-    console.log(entitlementsDump.trim());
-    if (!entitlementsDump.includes("com.apple.security.app-sandbox")) {
-      throw new Error("Verification failed: com.apple.security.app-sandbox is missing from signed entitlements");
-    }
-    if (entitlementsDump.includes("com.apple.application-identifier") || entitlementsDump.includes("com.apple.security.application-groups")) {
-      throw new Error("Verification failed: restricted Apple portal entitlements must not be present in ad-hoc sandbox signature");
-    }
-    console.log(`[sign-sandbox] Ready: ${targetApp}`);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    args.push(target.path);
+    runCodesign(args);
   }
+
+  console.log("[sign-sandbox] Verifying signature with codesign --verify --deep --strict...");
+  runCodesign(["--verify", "--deep", "--strict", "--verbose=2", targetApp]);
+
+  const entitlementsDump = dumpEntitlements(targetApp);
+  console.log("[sign-sandbox] Main app signed entitlements:");
+  console.log(entitlementsDump.trim());
+  if (!entitlementsDump.includes("com.apple.security.app-sandbox")) {
+    throw new Error("Verification failed: com.apple.security.app-sandbox is missing from main app entitlements");
+  }
+  if (
+    entitlementsDump.includes("com.apple.application-identifier") ||
+    entitlementsDump.includes("com.apple.security.application-groups")
+  ) {
+    throw new Error("Verification failed: restricted Apple portal entitlements must not be present in ad-hoc sandbox signature");
+  }
+
+  for (const child of childApps) {
+    const macosDir = path.join(child.path, "Contents", "MacOS");
+    if (!fs.existsSync(macosDir)) continue;
+    for (const exe of fs.readdirSync(macosDir)) {
+      const exePath = path.join(macosDir, exe);
+      if (!fs.statSync(exePath).isFile()) continue;
+      const childDump = dumpEntitlements(exePath);
+      console.log(`[sign-sandbox] Helper executable entitlements (${exe}):\n${childDump.trim()}`);
+      if (!childDump.includes("com.apple.security.inherit")) {
+        throw new Error(`Verification failed: com.apple.security.inherit is missing from helper executable ${exePath}`);
+      }
+    }
+  }
+
+  console.log(`[sign-sandbox] Ready: ${targetApp}`);
 }
 
 try {

@@ -125,9 +125,6 @@ echo "=== 5. Inspecting production MAS-signed app: $PROD_APP ==="
   uname -a
   sw_vers
   id
-  echo "=== production APP_PATH ==="
-  echo "$PROD_APP"
-  ls -la "$PROD_APP" "$PROD_APP/Contents" "$PROD_APP/Contents/MacOS" 2>&1 || true
   echo "=== codesign --verify --deep --strict (production MAS) ==="
   codesign --verify --deep --strict --verbose=2 "$PROD_APP" 2>&1 || echo "(codesign --verify exited $?)"
   echo "=== codesign -dvvv (production MAS) ==="
@@ -140,6 +137,17 @@ echo "=== 5. Inspecting production MAS-signed app: $PROD_APP ==="
   lipo -archs "$PROD_APP/Contents/Resources/app.asar.unpacked/out/main/better_sqlite3.node" 2>&1 || true
   echo "=== embedded.provisionprofile ==="
   ls -la "$PROD_APP/Contents/embedded.provisionprofile" 2>&1 || true
+  echo "=== helper executable entitlements (production MAS) ==="
+  for helper_dir in "$PROD_APP/Contents/Frameworks"/*.app; do
+    if [ -d "$helper_dir/Contents/MacOS" ]; then
+      for exe in "$helper_dir/Contents/MacOS"/*; do
+        if [ -f "$exe" ]; then
+          echo "--- $(basename "$exe") ---"
+          codesign -d --entitlements - "$exe" 2>&1 || true
+        fi
+      done
+    fi
+  done
 } > "$OUT_DIR/codesign-info.txt"
 cat "$OUT_DIR/codesign-info.txt"
 

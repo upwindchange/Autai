@@ -303,6 +303,7 @@ async function main() {
   const launchStartedAt = Date.now();
   let exitInfo = null;
   let spawnError = null;
+  let fatalLine = null;
 
   const child = spawn(execPath, ["--smoke-port", String(opts.port)], {
     stdio: ["ignore", "pipe", "pipe"],
@@ -311,6 +312,10 @@ async function main() {
 
   const appendOutput = (chunk, prefix) => {
     const text = chunk.toString("utf8");
+    if (!fatalLine) {
+      const match = text.match(/^.*:FATAL:.*$/m);
+      if (match) fatalLine = match[0];
+    }
     const lines = text.split(/\r?\n/);
     const formatted = lines
       .filter((line, idx) => line.length > 0 || idx < lines.length - 1)
@@ -318,8 +323,6 @@ async function main() {
       .join("\n");
     if (formatted) logStream.write(`${formatted}\n`);
   };
-
-  child.stdout.on("data", (chunk) => appendOutput(chunk, "stdout"));
   child.stderr.on("data", (chunk) => appendOutput(chunk, "stderr"));
   child.once("exit", (code, signal) => {
     exitInfo = { code, signal, at: Date.now() };
@@ -334,12 +337,12 @@ async function main() {
   const bootDeadline = Date.now() + opts.timeout * 1000;
 
   while (Date.now() < bootDeadline) {
-    if (spawnError) {
-      failureReason = `Failed to spawn app: ${spawnError}`;
-      break;
-    }
     if (exitInfo) {
       failureReason = `App exited before boot completed (code=${exitInfo.code}, signal=${exitInfo.signal})`;
+      break;
+    }
+    if (fatalLine) {
+      failureReason = `App emitted a fatal error before boot completed: ${fatalLine}`;
       break;
     }
     const probe = await probeHealth(opts.port);

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Child helper processes (GPU, Renderer, Network, Plugin, LoginItem)
+         inherit the parent app's sandbox via com.apple.security.inherit.
+         Per Apple's App Sandbox Design Guide, do NOT also set
+         com.apple.security.app-sandbox or other sandbox-access entitlements
+         here — doing so causes macOS Seatbelt to deny helper startup with
+         deny(1) forbidden-sandbox-reinit. -->
+    <key>com.apple.security.inherit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+    <true/>
+</dict>
+</plist>

@@ -131,12 +131,17 @@ identity for each phase automatically.
 > apps use it for App Store **receipt validation**.
 > Profile renewal rides along with cert renewal (see below).
 
-The build uses `build/entitlements.mas.plist`: sandbox + network
-(client AND server — the app's renderer↔main link is localhost HTTP/SSE)
-+ user-selected file access + the V8 keys (JIT, unsigned executable
-memory). Sandbox is mandatory for MAS; network and file access are NOT
-allowed by default once sandboxed — add entitlements there as needed
-(e.g. `com.apple.security.print`, device access).
+The build uses `build/entitlements.mas.plist` on the main app bundle
+(sandbox + network (client AND server — the app's renderer↔main link is
+localhost HTTP/SSE) + user-selected file access + the V8 keys (JIT,
+unsigned executable memory) + `MachPortRendezvousServer` Mach
+lookup/register) and `build/entitlements.mas.inherit.plist` on child
+helper apps (`com.apple.security.inherit = true` + the V8 keys, without
+`com.apple.security.app-sandbox` so helpers inherit the parent sandbox
+instead of crashing with `forbidden-sandbox-reinit`). Sandbox is
+mandatory for MAS; network and file access are NOT allowed by default once
+sandboxed — add entitlements there as needed (e.g. `com.apple.security.print`,
+device access).
 
 Create the profile on the **Apple Developer portal** — not App Store Connect
 (App Store Connect has no Profiles page; that's why you won't find it there):
