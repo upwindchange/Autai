@@ -152,8 +152,15 @@ echo "=== 5. Inspecting production MAS-signed app: $PROD_APP ==="
 cat "$OUT_DIR/codesign-info.txt"
 
 echo ""
-echo "=== 6. Creating ad-hoc App Sandbox signed copy for CI launch: $SANDBOX_APP ==="
-node "$SCRIPT_DIR/sign-sandbox-adhoc.mjs" --app "$PROD_APP" --copy-to "$SANDBOX_APP" 2>&1 | tee -a "$OUT_DIR/codesign-info.txt"
-
+echo "=== 6. Creating App Sandbox signed copy for CI launch: $SANDBOX_APP ==="
+if CERT_INFO="$(bash "$SCRIPT_DIR/create-local-codesign-cert.sh")"; then
+  KEYCHAIN="${CERT_INFO%%|*}"
+  IDENTITY="${CERT_INFO#*|}"
+  echo "Using local self-signed code signing identity: $IDENTITY ($KEYCHAIN)"
+  node "$SCRIPT_DIR/sign-sandbox-adhoc.mjs" --app "$PROD_APP" --copy-to "$SANDBOX_APP" --identity "$IDENTITY" --keychain "$KEYCHAIN" 2>&1 | tee -a "$OUT_DIR/codesign-info.txt"
+else
+  echo "::warning::Local code signing cert creation failed; falling back to ad-hoc signing (-)"
+  node "$SCRIPT_DIR/sign-sandbox-adhoc.mjs" --app "$PROD_APP" --copy-to "$SANDBOX_APP" 2>&1 | tee -a "$OUT_DIR/codesign-info.txt"
+fi
 printf '%s\n' "$SANDBOX_APP" > "$OUT_DIR/app-path.txt"
 echo "Prepared sandboxed app for bootup test: $SANDBOX_APP"

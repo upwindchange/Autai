@@ -2,12 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- Child helper processes (GPU, Renderer, Network, Plugin, LoginItem)
-         inherit the parent app's sandbox via com.apple.security.inherit.
-         Per Apple's App Sandbox Design Guide, do NOT also set
-         com.apple.security.app-sandbox or other sandbox-access entitlements
-         here — doing so causes macOS Seatbelt to deny helper startup with
-         deny(1) forbidden-sandbox-reinit. -->
+    <!-- Child helper processes (GPU, Renderer, Network, Plugin) in a
+         Mac App Store Electron app require BOTH com.apple.security.app-sandbox
+         (so Chromium recognizes it is already inside App Sandbox and skips
+         Chromium's own Seatbelt SandboxSerializer) AND com.apple.security.inherit
+         (so libsystem_secinit inherits the parent sandbox instead of calling
+         sandbox_init again and hitting forbidden-sandbox-reinit). -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
     <key>com.apple.security.inherit</key>
     <true/>
     <key>com.apple.security.cs.allow-jit</key>

@@ -52,7 +52,7 @@ jobs:
           pnpm exec electron-vite build
           CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac dir --publish never
 
-      - name: Ad-hoc sign app with App Sandbox entitlements
+      - name: Sign app with App Sandbox entitlements
         run: |
           set -euo pipefail
           APP_PATH="$(find release -maxdepth 4 -type d -name 'Autai.app' | head -n 1)"
@@ -61,12 +61,15 @@ jobs:
             find release -maxdepth 4 || true
             exit 1
           fi
-          node scripts/sign-sandbox-adhoc.mjs --app "$APP_PATH"
-
-      - name: Run App Sandbox bootup smoke test
-        run: |
-          set -euo pipefail
-          APP_PATH="$(find release -maxdepth 4 -type d -name 'Autai.app' | head -n 1)"
+          if CERT_INFO="$(bash scripts/create-local-codesign-cert.sh)"; then
+            KEYCHAIN="${CERT_INFO%%|*}"
+            IDENTITY="${CERT_INFO#*|}"
+            echo "Using local self-signed code signing identity: $IDENTITY ($KEYCHAIN)"
+            node scripts/sign-sandbox-adhoc.mjs --app "$APP_PATH" --identity "$IDENTITY" --keychain "$KEYCHAIN"
+          else
+            echo "::warning::Local code signing cert creation failed; falling back to ad-hoc signing (-)"
+            node scripts/sign-sandbox-adhoc.mjs --app "$APP_PATH"
+          fi
           node scripts/smoke-mac.mjs --app "$APP_PATH" --out smoke-out --label sandboxed --expect-sandbox
 
       - name: Upload smoke-test artifacts

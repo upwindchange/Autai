@@ -53,6 +53,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
 }
+app.enableSandbox();
 
 let win: BrowserWindow | null = null;
 let currentApiPort = 0;
@@ -93,7 +94,7 @@ async function createWindow(splash?: BrowserWindow) {
     webPreferences: {
       preload,
       contextIsolation: true,
-      sandbox: false, // preload is now a no-op; enabling sandbox:true is a tracked follow-up
+      sandbox: true,
       webviewTag: false,
     },
   });

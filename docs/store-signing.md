@@ -136,12 +136,15 @@ The build uses `build/entitlements.mas.plist` on the main app bundle
 localhost HTTP/SSE) + user-selected file access + the V8 keys (JIT,
 unsigned executable memory) + `MachPortRendezvousServer` Mach
 lookup/register) and `build/entitlements.mas.inherit.plist` on child
-helper apps (`com.apple.security.inherit = true` + the V8 keys, without
-`com.apple.security.app-sandbox` so helpers inherit the parent sandbox
-instead of crashing with `forbidden-sandbox-reinit`). Sandbox is
-mandatory for MAS; network and file access are NOT allowed by default once
-sandboxed — add entitlements there as needed (e.g. `com.apple.security.print`,
-device access).
+helper apps (`com.apple.security.app-sandbox = true` +
+`com.apple.security.inherit = true` + the V8 keys, so Chromium skips its
+own Seatbelt `SandboxSerializer` while `libsystem_secinit` inherits the
+parent sandbox instead of triggering `forbidden-sandbox-reinit`), plus
+`entitlementsLoginHelper` pointing to `build/entitlements.mas.plist` since
+the login helper is a standalone executable. Sandbox is mandatory for
+MAS; network and file access are NOT allowed by default once sandboxed —
+add entitlements there as needed (e.g. `com.apple.security.print`, device
+access).
 
 Create the profile on the **Apple Developer portal** — not App Store Connect
 (App Store Connect has no Profiles page; that's why you won't find it there):
