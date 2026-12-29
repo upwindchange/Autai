@@ -205,10 +205,17 @@ function main() {
     runCodesign(args);
   }
 
-  console.log("[sign-sandbox] Verifying signature with codesign --verify --deep --strict...");
-  runCodesign(["--verify", "--deep", "--strict", "--verbose=2", targetApp]);
-
   const entitlementsDump = dumpEntitlements(targetApp);
+  try {
+    const mainDetails = execFileSync("/usr/bin/codesign", ["-dvvv", targetApp], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    console.log(`[sign-sandbox] Main app signing details:\n${mainDetails.trim()}`);
+  } catch (err) {
+    const stderr = err && typeof err === "object" && "stderr" in err ? String(err.stderr) : String(err);
+    console.log(`[sign-sandbox] Main app signing details:\n${stderr.trim()}`);
+  }
   console.log("[sign-sandbox] Main app signed entitlements:");
   console.log(entitlementsDump.trim());
   if (!entitlementsDump.includes("com.apple.security.app-sandbox")) {

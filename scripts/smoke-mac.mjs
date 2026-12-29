@@ -408,6 +408,53 @@ async function main() {
     outDir,
     launchStartedAt,
   );
+
+  let verboseLogPath = null;
+  if (failureReason !== null) {
+    // Best-effort extra diagnostics on failure: codesign details + 4s verbose Chromium log
+    // (never runs on passing boots).
+    const signingDebugPath = path.join(outDir, "signing-debug.txt");
+    const macosDir = path.dirname(execPath);
+    const appRoot = path.resolve(macosDir, "..", "..");
+    const codeSignOut = await execFileAsync(
+      "sh",
+      [
+        "-c",
+        `codesign -dvvv "${appRoot}" 2>&1; echo "---"; for h in "${appRoot}/Contents/Frameworks"/*.app/Contents/MacOS/*; do [ -f "$h" ] && echo "=== $h ===" && codesign -dvvv "$h" 2>&1; done`,
+      ],
+      { timeout: 10000 },
+    ).catch((err) => ({ stdout: String(err), stderr: "" }));
+    fs.writeFileSync(signingDebugPath, `${codeSignOut.stdout}${codeSignOut.stderr}`, "utf8");
+
+    verboseLogPath = path.join(outDir, "diagnostic-verbose.log");
+    const verbosePort = opts.port < 65535 ? opts.port + 1 : opts.port - 1;
+    try {
+      const { promise: vp, resolve: vr } = Promise.withResolvers();
+      const vChild = spawn(
+        execPath,
+        ["--smoke-port", String(verbosePort), "--enable-logging=stderr", "--v=1"],
+        { stdio: ["ignore", "pipe", "pipe"], env: process.env },
+      );
+      let vOut = "";
+      const onData = (d) => {
+        if (vOut.length < 200_000) vOut += d.toString("utf8");
+      };
+      vChild.stdout.on("data", onData);
+      vChild.stderr.on("data", onData);
+      vChild.once("exit", () => vr());
+      const vWait = setTimeout(() => {
+        try {
+          vChild.kill("SIGKILL");
+        } catch {}
+        vr();
+      }, 4000);
+      await vp;
+      clearTimeout(vWait);
+      fs.writeFileSync(verboseLogPath, vOut, "utf8");
+    } catch (err) {
+      fs.writeFileSync(verboseLogPath, `Failed to capture verbose log: ${err}\n`, "utf8");
+    }
+  }
   const containerDataDir = path.join(
     os.homedir(),
     `Library/Containers/${BUNDLE_ID}/Data`,
@@ -461,9 +508,11 @@ async function main() {
     for (const logFile of collectedLogs) {
       printTail(path.relative(outDir, logFile), logFile);
     }
+    if (verboseLogPath && fs.existsSync(verboseLogPath)) {
+      printTail("diagnostic-verbose.log", verboseLogPath, 80);
+    }
     console.error(`[smoke] Diagnostics saved to ${outDir}`);
     process.exit(1);
-  }
 }
 
 main().catch((err) => {

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Creates a temporary self-signed Code Signing certificate in a dedicated
-# keychain on a macOS CI runner (no Apple Developer secrets required) so
-# App Sandbox parent + helper bundles share a real non-ad-hoc signing identity.
+# keychain AND trusts it system-wide for code signing on a macOS CI runner
+# (no Apple Developer secrets required) so App Sandbox parent + helper bundles
+# share a valid, system-trusted non-ad-hoc signing identity.
 #
 # Prints "<keychain-path>|<cert-cn>" to stdout on success; exits non-zero on failure.
 # Bash 3.2 compatible.
@@ -67,8 +68,11 @@ else
   security list-keychains -d user -s "$KEYCHAIN"
 fi
 
-# Trust the local self-signed cert for code signing so AMFI/SecCode sees a
-# valid code-signing identity rather than Code=-423 (ad-hoc / unknown chain).
-sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$KEYCHAIN" "$TMP_DIR/cert.pem"
+# Trust the local self-signed cert for code signing BOTH in the temporary
+# keychain AND in the System keychain (/Library/Keychains/System.keychain) so
+# child helper processes (whose default keychain search list does not include
+# $KEYCHAIN) also validate the shared signing chain instead of Code=-423.
+security add-trusted-cert -d -r trustRoot -p codeSign -k "$KEYCHAIN" "$TMP_DIR/cert.pem"
+sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$TMP_DIR/cert.pem"
 
 printf '%s|%s\n' "$KEYCHAIN" "$CN"

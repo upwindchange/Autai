@@ -49,11 +49,11 @@ const ELECTRON_RENDERER_URL = process.env.ELECTRON_RENDERER_URL;
 if (os.release().startsWith("6.1")) app.disableHardwareAcceleration();
 if (process.platform === "win32") app.setAppUserModelId(app.getName());
 
+app.enableSandbox();
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
 }
-app.enableSandbox();
 
 let win: BrowserWindow | null = null;
 let currentApiPort = 0;

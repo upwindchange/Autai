@@ -2,21 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- Child helper processes (GPU, Renderer, Network, Plugin) in a
-         Mac App Store Electron app require BOTH com.apple.security.app-sandbox
-         (so Chromium recognizes it is already inside App Sandbox and skips
-         Chromium's own Seatbelt SandboxSerializer) AND com.apple.security.inherit
-         (so libsystem_secinit inherits the parent sandbox instead of calling
-         sandbox_init again and hitting forbidden-sandbox-reinit). -->
+    <!-- Minimal child helper entitlements matching @electron/osx-sign's
+         default.mas.child.plist. Both com.apple.security.app-sandbox (so
+         Chromium skips its own Seatbelt SandboxSerializer) and
+         com.apple.security.inherit (so libsystem_secinit inherits the parent
+         sandbox instead of calling sandbox_init again) are set, with no
+         additional entitlements as required by Apple's App Sandbox Design
+         Guide. -->
     <key>com.apple.security.app-sandbox</key>
     <true/>
     <key>com.apple.security.inherit</key>
-    <true/>
-    <key>com.apple.security.cs.allow-jit</key>
-    <true/>
-    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-    <true/>
-    <key>com.apple.security.cs.allow-dyld-environment-variables</key>
     <true/>
 </dict>
 </plist>
