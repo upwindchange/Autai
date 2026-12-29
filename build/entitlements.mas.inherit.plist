@@ -2,16 +2,22 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- Minimal child helper entitlements matching @electron/osx-sign's
-         default.mas.child.plist. Both com.apple.security.app-sandbox (so
-         Chromium skips its own Seatbelt SandboxSerializer) and
-         com.apple.security.inherit (so libsystem_secinit inherits the parent
-         sandbox instead of calling sandbox_init again) are set, with no
-         additional entitlements as required by Apple's App Sandbox Design
-         Guide. -->
+    <!-- Child helper entitlements matching @electron/osx-sign's
+         default.mas.child.plist, plus the MachPortRendezvousServer lookup
+         exception. Both com.apple.security.app-sandbox (so Chromium skips its
+         own Seatbelt SandboxSerializer) and com.apple.security.inherit (so
+         libsystem_secinit inherits the parent sandbox instead of calling
+         sandbox_init again) are set. Helpers must also be allowed to look up
+         the parent's "<CFBundleIdentifier>.MachPortRendezvousServer.<pid>"
+         Mach service; without it launchd denies the lookup with
+         "Sandbox restriction" (159) and Chromium helpers terminate. -->
     <key>com.apple.security.app-sandbox</key>
     <true/>
     <key>com.apple.security.inherit</key>
     <true/>
+    <key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+    <array>
+        <string>ai.autai.app.MachPortRendezvousServer.*</string>
+    </array>
 </dict>
 </plist>
