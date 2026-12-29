@@ -43,16 +43,17 @@ One workflow, four jobs:
 | `check-trigger` | `ubuntu-latest` | Tag push or manual dispatch | Verifies whether a pushed git tag belongs to the main branch (`default_branch`, currently `master`) |
 | `build` | `macos-latest`, `ubuntu-latest`, `windows-latest` (matrix) | New git tag on main branch, or manual dispatch with `build_binaries` ticked | Distributable binaries and `latest*.yml` update feeds as **workflow artifacts** (`--publish never`, never creates a release draft) |
 | `release-draft` | `ubuntu-latest` | New git tag on main branch (after all 3 OS builds succeed) | **Draft GitHub Release** for that exact tag with all built binaries attached |
-| `mac-store` | `macos-latest` | Manual dispatch, `build_mas` ticked | Signed Mac App Store `.pkg` (universal, x64+arm64) as workflow artifact, verified with `.pkg`/`codesign` checks + unsigned macOS bootup smoke test (screenshot + logs uploaded as `mas-smoke-artifacts`), then uploaded to App Store Connect |
+| `mac-store` | `macos-latest` | Manual dispatch, `build_mas` ticked | Signed Mac App Store `.pkg` (universal, x64+arm64) as workflow artifact, verified with `.pkg`/`codesign` checks + Developer ID-signed App Sandbox bootup smoke test (screenshot + logs uploaded as `mas-smoke-artifacts`), then uploaded to App Store Connect |
 | `windows-store` | `windows-latest` | Manual dispatch, `build_appx` ticked | Signed Microsoft Store `.appx` as workflow artifact (validated with WACK before upload) |
 
 ## Manual macOS bootup smoke workflow (`.github/workflows/mac-smoke.yml`)
 
-Manual-only (`workflow_dispatch`) bootup check on `macos-latest` for machines without local Apple hardware (15-minute job timeout, no signing certificates, no secrets, ~3 min):
+Manual-only (`workflow_dispatch`) bootup check on `macos-latest` for machines without local Apple hardware (15-minute job timeout, ~3 min):
 
-- Builds an unpacked release-style unsigned `Autai.app` (`electron-builder --mac dir`, `CSC_IDENTITY_AUTO_DISCOVERY=false`) on any branch.
-- Launches it via `scripts/smoke-mac.mjs` to verify the app boots cleanly (`GET /health -> uiReady=true` + 5s stability check) and captures `desktop.png`, stdout/stderr, `electron-log` files, crash reports, and macOS system log.
-- Uploads `smoke-out/` as the `mac-smoke-artifacts` workflow artifact on pass or fail.
+- `mode: unsigned` (default) — builds an unpacked release-style unsigned `Autai.app` (`electron-builder --mac dir`, `CSC_IDENTITY_AUTO_DISCOVERY=false`) on any branch, no secrets required.
+- `mode: sandboxed` — runs in `store-signing`, imports the `Developer ID Application` `.p12` (`MAC_DEVID_P12_BASE64` / `MAC_DEVID_P12_PASSWORD`), builds with `electron-builder.devid.json` (App Sandbox entitlements, `preAutoEntitlements: false`), and runs `scripts/smoke-mac.mjs --expect-sandbox` to verify the real macOS App Sandbox container is created on launch.
+- Both modes verify `GET /health -> uiReady=true` + 5s stability check and capture `desktop.png`, stdout/stderr, `electron-log` files, crash reports, and macOS system log.
+- Uploads `smoke-out/` as `mac-smoke-artifacts` (unsigned) or `mac-smoke-sandboxed` (sandboxed) on pass or fail.
 
 All jobs: pnpm 11 + Node 24 (LTS; `better-sqlite3` v13 requires ≥ 22), install
 with `--no-frozen-lockfile` (lockfiles are gitignored in this repo),

@@ -31,9 +31,15 @@ function parseArgs(argv) {
     port: 17878,
     timeout: 30,
     settle: 5,
+    label: "",
+    expectSandbox: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === "--expect-sandbox") {
+      opts.expectSandbox = true;
+      continue;
+    }
     const eq = arg.indexOf("=");
     const key = eq === -1 ? arg : arg.slice(0, eq);
     const val = eq === -1 ? argv[++i] : arg.slice(eq + 1);
@@ -450,6 +456,15 @@ async function main() {
     }
   }
 
+  const containerDataDir = path.join(
+    os.homedir(),
+    `Library/Containers/${BUNDLE_ID}/Data`,
+  );
+  const sandboxContainerCreated = fs.existsSync(containerDataDir);
+  if (failureReason === null && opts.expectSandbox && !sandboxContainerCreated) {
+    failureReason = `Expected App Sandbox container at ${containerDataDir}, but it was not created (sandbox may not be active)`;
+  }
+
   const result = {
     ok: failureReason === null,
     label: opts.label || undefined,
@@ -458,6 +473,8 @@ async function main() {
     osRelease: os.release(),
     execPath,
     port: opts.port,
+    expectSandbox: opts.expectSandbox,
+    sandboxContainerCreated,
     bootMs: uiReadyAt ? uiReadyAt - launchStartedAt : null,
     settleMs: Date.now() - settleStartedAt,
     lastHealth,

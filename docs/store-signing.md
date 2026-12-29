@@ -23,6 +23,8 @@ Create it once: **Settings → Environments → New environment →
 | `MAC_APP_P12_PASSWORD` | mac-store | always |
 | `MAC_INSTALLER_P12_BASE64` | mac-store | always |
 | `MAC_INSTALLER_P12_PASSWORD` | mac-store | always |
+| `MAC_DEVID_P12_BASE64` | mac-store, mac-smoke (sandboxed) | **set 2026-12-29** — "Developer ID Application" `.p12` for the App Sandbox bootup test |
+| `MAC_DEVID_P12_PASSWORD` | mac-store, mac-smoke (sandboxed) | password of the Developer ID `.p12` |
 | `MAS_PROVISION_BASE64` | mac-store | **set 2026-08-27** |
 | `ASC_KEY_ID` | mac-store | upload to App Store Connect (API key) |
 | `ASC_ISSUER_ID` | mac-store | upload |
@@ -33,7 +35,7 @@ Create it once: **Settings → Environments → New environment →
 | `AZURE_CLIENT_SECRET` | windows-store | optional (additive signing) |
 | `AZURE_SIGNING_CERTIFICATE_NAME` | windows-store | optional (additive signing) |
 
-Status: all nine mac secrets (five signing + four App Store Connect
+Status: all eleven mac secrets (five store signing + two Developer ID + four App Store Connect
 upload) are set. The `AZURE_*` rows below remain
 unset and **unneeded** — Partner Center re-signs uploaded appx packages,
 and the identity the Store validates (`identityName` / `publisher`)
