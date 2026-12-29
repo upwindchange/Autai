@@ -21,7 +21,8 @@
     "artifactName": "${productName}_${version}_${os}_${arch}.${ext}",
     "target": ["zip"],
     "extendInfo": {
-      "ITSAppUsesNonExemptEncryption": false
+      "ITSAppUsesNonExemptEncryption": false,
+      "ElectronTeamID": "L2N34GUF48"
     }
   },
   "win": {

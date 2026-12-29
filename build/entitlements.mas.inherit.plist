@@ -3,21 +3,18 @@
 <plist version="1.0">
 <dict>
     <!-- Child helper entitlements matching @electron/osx-sign's
-         default.mas.child.plist, plus the MachPortRendezvousServer lookup
-         exception. Both com.apple.security.app-sandbox (so Chromium skips its
-         own Seatbelt SandboxSerializer) and com.apple.security.inherit (so
-         libsystem_secinit inherits the parent sandbox instead of calling
-         sandbox_init again) are set. Helpers must also be allowed to look up
-         the parent's "<CFBundleIdentifier>.MachPortRendezvousServer.<pid>"
-         Mach service; without it launchd denies the lookup with
-         "Sandbox restriction" (159) and Chromium helpers terminate. -->
+         default.mas.child.plist. Both com.apple.security.app-sandbox (so
+         Chromium skips its own Seatbelt SandboxSerializer) and
+         com.apple.security.inherit (so libsystem_secinit inherits the parent
+         sandbox instead of calling sandbox_init again) are set. Do NOT add
+         other sandbox entitlements here: an inheriting helper must only carry
+         app-sandbox + inherit, otherwise macOS treats it as a sandbox re-init
+         and kills it with deny(1) forbidden-sandbox-reinit. Helpers inherit
+         the parent's application-groups (MachPortRendezvousServer access)
+         through com.apple.security.inherit. -->
     <key>com.apple.security.app-sandbox</key>
     <true/>
     <key>com.apple.security.inherit</key>
     <true/>
-    <key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
-    <array>
-        <string>ai.autai.app.MachPortRendezvousServer.*</string>
-    </array>
 </dict>
 </plist>

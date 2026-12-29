@@ -25,18 +25,15 @@
     <true/>
     <key>com.apple.security.cs.allow-dyld-environment-variables</key>
     <true/>
-    <!-- Electron 45 / Chromium's MachPortRendezvousServer calls bootstrap_check_in
-         for "<CFBundleIdentifier>.MachPortRendezvousServer.<pid>" during startup
-         inside App Sandbox. Without Mach lookup/register permission, launchd returns
-         BOOTSTRAP_NOT_PRIVILEGED (1100) and Chromium aborts with FATAL in
-         base/apple/mach_port_rendezvous_mac.cc:159. -->
-    <key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+    <!-- Electron/Chromium's MachPortRendezvousServer registers and looks up
+         "<TeamID>.<BundleID>.MachPortRendezvousServer.<pid>" (ElectronTeamID
+         in Info.plist + CFBundleIdentifier). App Sandbox only allows
+         mach-register/mach-lookup for names prefixed by an app group, so the
+         TeamID-prefixed app group below is what authorizes both the main
+         process and its inheriting helpers. -->
+    <key>com.apple.security.application-groups</key>
     <array>
-        <string>ai.autai.app.MachPortRendezvousServer.*</string>
-    </array>
-    <key>com.apple.security.temporary-exception.mach-register.global-name</key>
-    <array>
-        <string>ai.autai.app.MachPortRendezvousServer.*</string>
+        <string>L2N34GUF48.ai.autai.app</string>
     </array>
 </dict>
 </plist>
