@@ -1,6 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
   "extends": "./electron-builder.json",
+  "electronDownload": {
+    "platform": "mas"
+  },
   "mac": {
     "identity": "Yuwei Zhu (L2N34GUF48)",
     "entitlements": "build/entitlements.mas.plist",

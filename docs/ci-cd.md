@@ -51,7 +51,7 @@ One workflow, four jobs:
 Manual-only (`workflow_dispatch`) bootup check on `macos-latest` for machines without local Apple hardware (15-minute job timeout, ~3 min):
 
 - `mode: unsigned` (default) — builds an unpacked release-style unsigned `Autai.app` (`electron-builder --mac dir`, `CSC_IDENTITY_AUTO_DISCOVERY=false`) on any branch, no secrets required.
-- `mode: sandboxed` — runs in `store-signing`, imports the `Developer ID Application` `.p12` (`MAC_DEVID_P12_BASE64` / `MAC_DEVID_P12_PASSWORD`), builds with `electron-builder.devid.json` (App Sandbox entitlements, `preAutoEntitlements: false`), and runs `scripts/smoke-mac.mjs --expect-sandbox` to verify the real macOS App Sandbox container is created on launch.
+- `mode: sandboxed` — runs in `store-signing`, imports the `Developer ID Application` `.p12` (`MAC_DEVID_P12_BASE64` / `MAC_DEVID_P12_PASSWORD`), builds with `electron-builder.devid.json` (App Sandbox entitlements, `preAutoEntitlements: false`, and `electronDownload.platform: "mas"` so the **MAS build of Electron** is used — its Chromium `Seatbelt::ApplyCompiledProfile` is a no-op, which is what prevents helper processes from hitting `forbidden-sandbox-reinit`), and runs `scripts/smoke-mac.mjs --expect-sandbox` to verify the real macOS App Sandbox container is created on launch.
 - Both modes verify `GET /health -> uiReady=true` + 5s stability check and capture `desktop.png`, stdout/stderr, `electron-log` files, crash reports, and macOS system log.
 - Uploads `smoke-out/` as `mac-smoke-artifacts` (unsigned) or `mac-smoke-sandboxed` (sandboxed) on pass or fail.
 
