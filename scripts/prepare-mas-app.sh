@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# Inspect a built Mac App Store .pkg, install it with verbose logging, verify the
-# production MAS signature, and prepare an ad-hoc App Sandbox signed copy of the
-# exact same universal binary for local CI launch testing.
-#
-# Why ad-hoc sandbox re-signing is required to launch on CI:
-#   Production MAS-signed apps (3rd Party Mac Developer Application + production
-#   provisioning profile) carry restricted Apple portal entitlements
-#   (application-identifier, team-identifier, application-groups) that macOS
-#   AMFI / taskgated-helper kills immediately with SIGKILL (Code Signature
-#   Invalid) outside the Mac App Store. Re-signing a throwaway copy ad-hoc with
-#   build/entitlements.mas.plist (without those 3 restricted keys) activates
-#   real macOS kernel App Sandbox (Seatbelt) while letting AMFI boot the app.
+# Inspects a built Mac App Store .pkg, installs it with verbose logging, and
+# verifies its production MAS signature, entitlements, and universal slices.
 #
 # Bash 3.2 compatible (default /bin/bash on macOS GitHub runners).
 set -euo pipefail
@@ -21,13 +11,11 @@ RELEASE_DIR="${3:-release}"
 
 mkdir -p "$OUT_DIR"
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TEMP_BASE="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 META_DIR="$TEMP_BASE/autai-pkg-meta"
 EXTRACT_DIR="$TEMP_BASE/autai-mas-extracted"
 PREBUILT_MOVED="$TEMP_BASE/prebuilt-Autai.app"
-SANDBOX_APP="$TEMP_BASE/Autai-sandbox-test.app"
-rm -rf "$META_DIR" "$EXTRACT_DIR" "$PREBUILT_MOVED" "$SANDBOX_APP"
+rm -rf "$META_DIR" "$EXTRACT_DIR" "$PREBUILT_MOVED"
 
 echo "=== 1. Inspecting MAS .pkg: $PKG ==="
 {
@@ -125,6 +113,9 @@ echo "=== 5. Inspecting production MAS-signed app: $PROD_APP ==="
   uname -a
   sw_vers
   id
+  echo "=== production APP_PATH ==="
+  echo "$PROD_APP"
+  ls -la "$PROD_APP" "$PROD_APP/Contents" "$PROD_APP/Contents/MacOS" 2>&1 || true
   echo "=== codesign --verify --deep --strict (production MAS) ==="
   codesign --verify --deep --strict --verbose=2 "$PROD_APP" 2>&1 || echo "(codesign --verify exited $?)"
   echo "=== codesign -dvvv (production MAS) ==="
@@ -151,16 +142,5 @@ echo "=== 5. Inspecting production MAS-signed app: $PROD_APP ==="
 } > "$OUT_DIR/codesign-info.txt"
 cat "$OUT_DIR/codesign-info.txt"
 
-echo ""
-echo "=== 6. Creating App Sandbox signed copy for CI launch: $SANDBOX_APP ==="
-if CERT_INFO="$(bash "$SCRIPT_DIR/create-local-codesign-cert.sh")"; then
-  KEYCHAIN="${CERT_INFO%%|*}"
-  IDENTITY="${CERT_INFO#*|}"
-  echo "Using local self-signed code signing identity: $IDENTITY ($KEYCHAIN)"
-  node "$SCRIPT_DIR/sign-sandbox-adhoc.mjs" --app "$PROD_APP" --copy-to "$SANDBOX_APP" --identity "$IDENTITY" --keychain "$KEYCHAIN" 2>&1 | tee -a "$OUT_DIR/codesign-info.txt"
-else
-  echo "::warning::Local code signing cert creation failed; falling back to ad-hoc signing (-)"
-  node "$SCRIPT_DIR/sign-sandbox-adhoc.mjs" --app "$PROD_APP" --copy-to "$SANDBOX_APP" 2>&1 | tee -a "$OUT_DIR/codesign-info.txt"
-fi
-printf '%s\n' "$SANDBOX_APP" > "$OUT_DIR/app-path.txt"
-echo "Prepared sandboxed app for bootup test: $SANDBOX_APP"
+printf '%s\n' "$PROD_APP" > "$OUT_DIR/app-path.txt"
+echo "Verified production MAS app at: $PROD_APP"

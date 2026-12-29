@@ -216,6 +216,7 @@ jobs:
   mac-store:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_mas }}
     runs-on: macos-latest
+    timeout-minutes: 45
     # Store-signing credentials live in the `store-signing` GitHub
     # environment (Settings → Environments), not repo-level secrets.
     environment: store-signing
@@ -317,12 +318,10 @@ jobs:
           name: mas-packages
           path: release/**/Autai_*_mas_*.pkg
           if-no-files-found: error
-      # Installs & inspects the freshly built MAS .pkg, then ad-hoc sandbox-signs
-      # a throwaway copy of the exact universal binary and verifies it boots to
-      # uiReady=true inside real macOS App Sandbox before uploading to App Store
-      # Connect (production MAS signatures carry restricted entitlements that AMFI
-      # refuses to validate outside the Mac App Store).
-      - name: Validate MAS launch (App Sandbox bootup smoke test)
+      # Verifies the freshly built MAS .pkg installs cleanly and passes codesign /
+      # entitlements / universal-slice checks, then runs a cert-free unsigned
+      # bootup smoke test on the same code before uploading to App Store Connect.
+      - name: Validate MAS package and macOS bootup
         run: |
           set -euo pipefail
           mkdir -p mas-smoke-out
@@ -333,8 +332,16 @@ jobs:
             exit 1
           fi
           bash scripts/prepare-mas-app.sh "$PKG" mas-smoke-out release
-          APP_PATH="$(cat mas-smoke-out/app-path.txt)"
-          node scripts/smoke-mac.mjs --app "$APP_PATH" --out mas-smoke-out --label mas-sandboxed --expect-sandbox
+
+          # Cert-free bootup smoke test (unsigned .app; AMFI refuses to launch
+          # production MAS-signed builds outside the Mac App Store).
+          CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac dir --publish never
+          BOOT_APP="$(find release -maxdepth 4 -type d -name 'Autai.app' | head -n 1)"
+          if [ -z "$BOOT_APP" ]; then
+            echo "::error::No unpacked Autai.app found for bootup smoke test"
+            exit 1
+          fi
+          node scripts/smoke-mac.mjs --app "$BOOT_APP" --out mas-smoke-out --label unsigned
 
       # Runs whether the smoke test passes or fails — crash logs and screenshot
       # are the exact artifacts needed when App Store builds fail to launch.

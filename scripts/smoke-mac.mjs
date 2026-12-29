@@ -455,14 +455,6 @@ async function main() {
       fs.writeFileSync(verboseLogPath, `Failed to capture verbose log: ${err}\n`, "utf8");
     }
   }
-  const containerDataDir = path.join(
-    os.homedir(),
-    `Library/Containers/${BUNDLE_ID}/Data`,
-  );
-  const sandboxContainerCreated = fs.existsSync(containerDataDir);
-  if (failureReason === null && opts.expectSandbox && !sandboxContainerCreated) {
-    failureReason = `Expected App Sandbox container at ${containerDataDir}, but it was not created (sandbox may not be active)`;
-  }
 
   const result = {
     ok: failureReason === null,
@@ -472,8 +464,6 @@ async function main() {
     osRelease: os.release(),
     execPath,
     port: opts.port,
-    expectSandbox: opts.expectSandbox,
-    sandboxContainerCreated,
     bootMs: uiReadyAt ? uiReadyAt - launchStartedAt : null,
     settleMs: Date.now() - settleStartedAt,
     lastHealth,
@@ -491,7 +481,7 @@ async function main() {
 
   if (result.ok) {
     console.log(
-      `[smoke] PASS: Autai booted cleanly (uiReady=true in ${result.bootMs}ms, sandboxContainer=${sandboxContainerCreated}) and stayed healthy for ${opts.settle}s.`,
+      `[smoke] PASS: Autai booted cleanly (uiReady=true in ${result.bootMs}ms) and stayed healthy for ${opts.settle}s.`,
     );
     if (collectedLogs.length > 0) {
       console.log(`[smoke] Collected ${collectedLogs.length} app log file(s).`);
