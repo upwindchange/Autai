@@ -136,17 +136,21 @@ identity for each phase automatically.
 The build uses `build/entitlements.mas.plist` on the main app bundle
 (sandbox + network (client AND server — the app's renderer↔main link is
 localhost HTTP/SSE) + user-selected file access + the V8 keys (JIT,
-unsigned executable memory) + `MachPortRendezvousServer` Mach
-lookup/register) and `build/entitlements.mas.inherit.plist` on child
-helper apps (`com.apple.security.app-sandbox = true` +
-`com.apple.security.inherit = true` + the V8 keys, so Chromium skips its
-own Seatbelt `SandboxSerializer` while `libsystem_secinit` inherits the
-parent sandbox instead of triggering `forbidden-sandbox-reinit`), plus
+unsigned executable memory) + `com.apple.security.application-groups` =
+`L2N34GUF48.ai.autai.app`, which is what authorizes Chromium's
+`MachPortRendezvousServer` mach-register/mach-lookup) and
+`build/entitlements.mas.inherit.plist` on child helper apps
+(`com.apple.security.app-sandbox = true` + `com.apple.security.inherit =
+true` only — no other sandbox entitlements, otherwise macOS treats the
+helper as a sandbox re-init and kills it with `forbidden-sandbox-reinit`;
+helpers inherit the parent's application-groups through `inherit`), plus
 `entitlementsLoginHelper` pointing to `build/entitlements.mas.plist` since
-the login helper is a standalone executable. Sandbox is mandatory for
-MAS; network and file access are NOT allowed by default once sandboxed —
-add entitlements there as needed (e.g. `com.apple.security.print`, device
-access).
+the login helper is a standalone executable. `mac.extendInfo.ElectronTeamID`
+is set to `L2N34GUF48` so Electron's `BaseBundleID` is
+`L2N34GUF48.ai.autai.app`, matching the app group prefix. Sandbox is
+mandatory for MAS; network and file access are NOT allowed by default once
+sandboxed — add entitlements there as needed (e.g.
+`com.apple.security.print`, device access).
 
 Create the profile on the **Apple Developer portal** — not App Store Connect
 (App Store Connect has no Profiles page; that's why you won't find it there):
