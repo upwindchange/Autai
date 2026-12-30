@@ -173,7 +173,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/private_keys/AuthKey_$ASC_KEY_ID.p8"
           {
             echo "CSC_KEYCHAIN=$KEYCHAIN"
-            echo "CSC_NAME=Developer ID Application: Yuwei Zhu (L2N34GUF48)"
+            echo "CSC_NAME=Yuwei Zhu (L2N34GUF48)"
             echo "APPLE_API_KEY=$RUNNER_TEMP/private_keys/AuthKey_$ASC_KEY_ID.p8"
             echo "APPLE_API_KEY_ID=$ASC_KEY_ID"
             echo "APPLE_API_ISSUER=$ASC_ISSUER_ID"
