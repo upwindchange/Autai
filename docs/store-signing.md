@@ -23,12 +23,12 @@ Create it once: **Settings → Environments → New environment →
 | `MAC_APP_P12_PASSWORD` | mac-store | always |
 | `MAC_INSTALLER_P12_BASE64` | mac-store | always |
 | `MAC_INSTALLER_P12_PASSWORD` | mac-store | always |
-| `MAC_DEVID_P12_BASE64` | mac-store, mac-smoke (sandboxed) | **set 2026-12-29** — "Developer ID Application" `.p12` for the App Sandbox bootup test |
-| `MAC_DEVID_P12_PASSWORD` | mac-store, mac-smoke (sandboxed) | password of the Developer ID `.p12` |
+| `MAC_DEVID_P12_BASE64` | build (macOS), mac-store, mac-smoke (sandboxed) | **set 2026-12-29** — "Developer ID Application" `.p12` for the direct-download macOS zip (signing + notarization) and the App Sandbox bootup test |
+| `MAC_DEVID_P12_PASSWORD` | build (macOS), mac-store, mac-smoke (sandboxed) | password of the Developer ID `.p12` |
 | `MAS_PROVISION_BASE64` | mac-store | **set 2026-08-27** |
-| `ASC_KEY_ID` | mac-store | upload to App Store Connect (API key) |
-| `ASC_ISSUER_ID` | mac-store | upload |
-| `ASC_KEY_P8_BASE64` | mac-store | upload |
+| `ASC_KEY_ID` | build (macOS), mac-store | App Store Connect API key — altool upload and notarytool notarization |
+| `ASC_ISSUER_ID` | build (macOS), mac-store | same |
+| `ASC_KEY_P8_BASE64` | build (macOS), mac-store | same |
 | `ASC_APP_ID` | mac-store | upload |
 | `AZURE_TENANT_ID` | windows-store | optional (additive signing) |
 | `AZURE_CLIENT_ID` | windows-store | optional (additive signing) |
@@ -234,6 +234,23 @@ upload with the same pair ([electron-builder#4572](https://github.com/electron-u
 and a submission selects **one** build per version — separate x64/arm64
 pkgs sharing `CFBundleVersion` could never both ship. One universal binary
 covers both archs in a single build record.
+
+
+## Direct-download macOS zip (Developer ID + notarization)
+
+The `build` job's macOS matrix entry signs the direct-download zip with the
+**Developer ID Application** certificate (`MAC_DEVID_P12_BASE64` /
+`MAC_DEVID_P12_PASSWORD`), enables the **Hardened Runtime** with
+`build/entitlements.mac.plist` (no App Sandbox — sandbox is a Mac App Store
+requirement), and notarizes + staples the app via `@electron/notarize`
+using the same App Store Connect API key as the altool upload
+(`ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_KEY_P8_BASE64`). The job then
+verifies `codesign --verify --deep --strict`, `xcrun stapler validate`, and
+`spctl` before uploading the zip. This makes the GitHub Release zip
+Gatekeeper-clean for end users (no "unidentified developer" warning).
+
+The `build` job declares `environment: store-signing` so it can read those
+secrets; the Linux and Windows matrix entries ignore the macOS-only steps.
 
 ## Renewing after expiry
 

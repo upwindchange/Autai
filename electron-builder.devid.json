@@ -11,6 +11,7 @@
     "entitlementsLoginHelper": "build/entitlements.mas.plist",
     "hardenedRuntime": false,
     "gatekeeperAssess": false,
-    "preAutoEntitlements": false
+    "preAutoEntitlements": false,
+    "notarize": false
   }
 }

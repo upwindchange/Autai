@@ -20,6 +20,10 @@
     "category": "public.app-category.productivity",
     "artifactName": "${productName}_${version}_${os}_${arch}.${ext}",
     "target": ["zip"],
+    "hardenedRuntime": true,
+    "gatekeeperAssess": false,
+    "entitlements": "build/entitlements.mac.plist",
+    "entitlementsInherit": "build/entitlements.mac.plist",
     "extendInfo": {
       "ITSAppUsesNonExemptEncryption": false,
       "ElectronTeamID": "L2N34GUF48"
