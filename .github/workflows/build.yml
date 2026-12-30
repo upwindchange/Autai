@@ -4,8 +4,11 @@ name: Build
 #
 # Triggers:
 #   commit / push / PR to main branch → never triggers this workflow (saves Actions runtime)
-#   new git tag on main branch       → build 3-OS binaries + create draft GitHub Release
+#   new git tag on main branch       → sandbox-smoke gate (Developer ID + App Sandbox bootup)
+#                                      → build 3-OS binaries → create draft GitHub Release
 #                                      (publishing the draft stays manual — the release gate)
+#                                      If sandbox-smoke fails, build and release-draft are
+#                                      skipped; re-run the failed job(s) to retry.
 #   manual (workflow_dispatch)      → optional desktop binary build (no release draft)
 #                                      and/or signed Mac App Store / Microsoft Store packages
 #                                      (MAS .pkg then uploads to App Store Connect automatically;
@@ -96,11 +99,45 @@ jobs:
             echo "::notice::Tag '${REF_NAME}' (${TAG_COMMIT}) is not on main branch '${MAIN_BRANCH}' (${MAIN_COMMIT}); skipping binary build and release draft."
           fi
 
+  sandbox-smoke:
+    # Blocking release gate: on a version tag pushed to main, build a Developer ID-signed
+    # App Sandbox app and verify it boots inside the real macOS App Sandbox before any
+    # release binaries are built or a draft release is created.
+    needs: check-trigger
+    if: ${{ needs.check-trigger.outputs.is_main_tag == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    environment: store-signing
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6.0.10
+        with:
+          version: 11
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Run macOS App Sandbox bootup smoke test
+        uses: ./.github/actions/mac-sandbox-smoke
+        with:
+          mac_devid_p12_base64: ${{ secrets.MAC_DEVID_P12_BASE64 }}
+          mac_devid_p12_password: ${{ secrets.MAC_DEVID_P12_PASSWORD }}
+          label: sandboxed
+
   build:
     # Builds distributable binaries only (--publish never). Never creates a release draft;
     # release drafting is handled exclusively by release-draft on a new git tag on main.
-    needs: check-trigger
-    if: ${{ needs.check-trigger.outputs.should_build == 'true' }}
+    # On a tag push, the sandbox smoke test must pass first (blocking release gate).
+    needs: [check-trigger, sandbox-smoke]
+    if: ${{ !cancelled() && needs.check-trigger.outputs.should_build == 'true' && (needs.sandbox-smoke.result == 'success' || needs.sandbox-smoke.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     # Developer ID signing + notarization for the direct-download macOS zip
@@ -236,9 +273,10 @@ jobs:
           retention-days: 5
 
   release-draft:
-    # Runs ONLY when triggered by a new git tag on the main branch and all 3 OS builds succeeded.
-    needs: [check-trigger, build]
-    if: ${{ needs.check-trigger.outputs.is_main_tag == 'true' }}
+    # Runs ONLY when triggered by a new git tag on the main branch, the sandbox
+    # smoke gate passed, and all 3 OS builds succeeded.
+    needs: [check-trigger, sandbox-smoke, build]
+    if: ${{ needs.check-trigger.outputs.is_main_tag == 'true' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

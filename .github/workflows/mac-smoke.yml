@@ -92,56 +92,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Import Developer ID certificate into keychain
-        env:
-          MAC_DEVID_P12_BASE64: ${{ secrets.MAC_DEVID_P12_BASE64 }}
-          MAC_DEVID_P12_PASSWORD: ${{ secrets.MAC_DEVID_P12_PASSWORD }}
-        run: |
-          if [ -z "$MAC_DEVID_P12_BASE64" ]; then
-            echo "::error::MAC_DEVID_P12_BASE64 is not set in the store-signing environment"
-            exit 1
-          fi
-          KEYCHAIN_PW="$(openssl rand -hex 24)"
-          KEYCHAIN=build.keychain
-          echo -n "$MAC_DEVID_P12_BASE64" | base64 --decode > devid.p12
-          if openssl pkcs12 -in devid.p12 -nokeys -nomacver -passin pass:"$MAC_DEVID_P12_PASSWORD" -info 2>&1 | grep -q PBES2; then
-            echo "::error::devid.p12 is an OpenSSL-3-format p12 (PBES2). Re-export with -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 and update MAC_DEVID_P12_BASE64."
-            exit 1
-          fi
-          security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
-          security default-keychain -s "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
-          security import devid.p12 -k "$KEYCHAIN" -P "$MAC_DEVID_P12_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PW" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
-          security find-identity -v -p codesigning "$KEYCHAIN"
-          rm -f devid.p12
-
-      - name: Build Developer ID + App Sandbox app
-        env:
-          CSC_KEYCHAIN: build.keychain
-        run: |
-          pnpm exec electron-vite build
-          pnpm exec electron-builder --config electron-builder.devid.json --mac dir --publish never
-
-      - name: Run sandboxed bootup smoke test
-        run: |
-          set -euo pipefail
-          APP_PATH="$(find release -maxdepth 4 -type d -name 'Autai.app' | head -n 1)"
-          if [ -z "$APP_PATH" ]; then
-            echo "::error::No Autai.app found under release/"
-            find release -maxdepth 4 || true
-            exit 1
-          fi
-          echo "Testing app bundle: $APP_PATH"
-          node scripts/smoke-mac.mjs --app "$APP_PATH" --out smoke-out --label sandboxed --expect-sandbox
-
-      - name: Upload smoke-test artifacts
-        if: ${{ !cancelled() && hashFiles('smoke-out/**') != '' }}
-        uses: actions/upload-artifact@v7.0.1
+      - name: Run macOS App Sandbox bootup smoke test
+        uses: ./.github/actions/mac-sandbox-smoke
         with:
-          name: mac-smoke-sandboxed
-          path: smoke-out/
-          if-no-files-found: warn
-          retention-days: 14
+          mac_devid_p12_base64: ${{ secrets.MAC_DEVID_P12_BASE64 }}
+          mac_devid_p12_password: ${{ secrets.MAC_DEVID_P12_PASSWORD }}
+          label: sandboxed
