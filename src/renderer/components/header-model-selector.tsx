@@ -39,7 +39,7 @@ const DEFAULT_ICON = <Cpu className="size-4 text-muted-foreground" />;
  * first-save write covers that). The trigger updates INSTANTLY on pick.
  *
  * Keyed by `threads.mainThreadId` (the active thread id) — the same value the
- * transport sends as `sessionId` at send time, so store key and request key match.
+ * transport sends as `X-Session-Id` at send time, so store key and request key match.
  *
  * Responsive: the trigger keeps its logo + model name at all header widths
  * (truncating if needed); the narrow-layout disclosure is handled by the

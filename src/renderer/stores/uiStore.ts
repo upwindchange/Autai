@@ -46,10 +46,6 @@ interface UiState {
   setShowSplitView: (show: boolean) => void;
   toggleSplitView: () => void;
 
-  // Session state (thread-based)
-  sessionId: string | null;
-  setSessionId: (sessionId: string | null) => void;
-
   // App mode (top-level UI) — see `AppMode`.
   appMode: AppMode;
   setAppMode: (mode: AppMode) => void;
@@ -137,10 +133,6 @@ export const useUiStore = create<UiState>()(
     setShowSplitView: (show) => set({ showSplitView: show }),
     toggleSplitView: () =>
       set((state) => ({ showSplitView: !state.showSplitView })),
-
-    // Session state (thread-based)
-    sessionId: null,
-    setSessionId: (sessionId) => set({ sessionId }),
 
     // App mode
     appMode: "chat",

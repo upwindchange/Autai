@@ -1,10 +1,17 @@
 "use client";
 
-import { AuiIf, useAuiState, ThreadPrimitive } from "@assistant-ui/react";
+import { useAuiState, ThreadPrimitive } from "@assistant-ui/react";
 import { useCallback, useEffect, useRef, useState, type FC } from "react";
+import {
+  useSuggestionsStore,
+  type FollowUpSuggestion,
+} from "@/stores/suggestionsStore";
 
-const FollowupSuggestionsRow: FC = () => {
-  const suggestions = useAuiState((s) => s.thread.suggestions);
+const EMPTY_SUGGESTIONS: readonly FollowUpSuggestion[] = [];
+
+const FollowupSuggestionsRow: FC<{
+  suggestions: readonly FollowUpSuggestion[];
+}> = ({ suggestions }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const rtlRef = useRef<boolean | null>(null);
   const [fades, setFades] = useState({ left: false, right: false });
@@ -55,10 +62,14 @@ const FollowupSuggestionsRow: FC = () => {
             key={idx}
             className="aui-thread-followup-suggestion bg-background hover:bg-muted/80 rounded-full border px-3 py-1 text-sm whitespace-nowrap transition-colors ease-in"
             prompt={suggestion.prompt}
-            method="replace"
-            autoSend
+            send
           >
-            {suggestion.prompt}
+            {suggestion.title ?? suggestion.prompt}
+            {suggestion.label && (
+              <span className="aui-thread-followup-suggestion-label text-muted-foreground ms-1">
+                {suggestion.label}
+              </span>
+            )}
           </ThreadPrimitive.Suggestion>
         ))}
       </div>
@@ -66,14 +77,13 @@ const FollowupSuggestionsRow: FC = () => {
   );
 };
 
-export const ThreadFollowupSuggestions: FC = () => (
-  <AuiIf
-    condition={(s) =>
-      !s.thread.isEmpty &&
-      !s.thread.isRunning &&
-      s.thread.suggestions.length > 0
-    }
-  >
-    <FollowupSuggestionsRow />
-  </AuiIf>
-);
+export const ThreadFollowupSuggestions: FC = () => {
+  const threadId = useAuiState((s) => s.threadListItem.id);
+  const isEmpty = useAuiState((s) => s.thread.isEmpty);
+  const isRunning = useAuiState((s) => s.thread.isRunning);
+  const suggestions = useSuggestionsStore(
+    (s) => s.byThread[threadId] ?? EMPTY_SUGGESTIONS,
+  );
+  if (isEmpty || isRunning || suggestions.length === 0) return null;
+  return <FollowupSuggestionsRow suggestions={suggestions} />;
+};

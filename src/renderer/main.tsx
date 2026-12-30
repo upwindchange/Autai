@@ -43,6 +43,7 @@ import {
 import { useTagStore } from "@/stores/tagStore";
 import { useChaptersStore } from "@/stores/chaptersStore";
 import { useThreadModelStore } from "@/stores/threadModelStore";
+import { useSuggestionsStore } from "@/stores/suggestionsStore";
 import { useStoryThreadsStore } from "@/stores/storyThreadsStore";
 import { useRemoteThreadListRuntime } from "@assistant-ui/react";
 import { backendThreadListAdapter } from "@/adapters/backendThreadListAdapter";
@@ -362,17 +363,6 @@ function AppContent() {
  * Manages the sidebar, main content area, and AI chat interface.
  */
 function App() {
-  // Suggestions state — populated via IPC from backend after each AI response
-  const [suggestions, setSuggestions] = React.useState<
-    readonly { prompt: string }[]
-  >([]);
-
-  // Clear suggestions when switching threads
-  const sessionId = useUiStore((s) => s.sessionId);
-  useEffect(() => {
-    setSuggestions([]);
-  }, [sessionId]);
-
   // Create runtime with thread list support (persistence via REST backend)
   const runtime = useRemoteThreadListRuntime({
     runtimeHook: () =>
@@ -386,24 +376,15 @@ function App() {
               webSearch,
               deepResearch,
               quickSearch,
-              sessionId,
               enabledMcpServerIds,
             } = useUiStore.getState();
-            const chatSelection = useThreadModelStore.getState().get(sessionId);
             return {
               "X-Use-Browser": String(useBrowser),
               "X-Use-Planned-Browser": String(usePlannedBrowser),
               "X-Web-Search": String(webSearch),
               "X-Deep-Research": String(deepResearch),
               "X-Quick-Search": String(quickSearch),
-              "X-Session-Id": sessionId || "",
               "X-Mcp-Servers": enabledMcpServerIds.join(","),
-              ...(chatSelection?.providerId ?
-                { "X-Chat-Provider-Id": chatSelection.providerId }
-              : {}),
-              ...(chatSelection?.modelId ?
-                { "X-Chat-Model-Id": chatSelection.modelId }
-              : {}),
             };
           },
           // The body must be reconstructed here — providing this hook replaces
@@ -430,6 +411,14 @@ function App() {
               injectedSystemPrompt: !!threadSel?.systemPrompt,
               injectedModelParams: !!threadSel?.params,
             });
+            const requestHeaders = new Headers(headers);
+            requestHeaders.set("X-Session-Id", id);
+            if (threadSel?.providerId) {
+              requestHeaders.set("X-Chat-Provider-Id", threadSel.providerId);
+            }
+            if (threadSel?.modelId) {
+              requestHeaders.set("X-Chat-Model-Id", threadSel.modelId);
+            }
             return {
               body: {
                 ...body,
@@ -442,7 +431,7 @@ function App() {
                 }),
                 ...(threadSel?.params && { modelParams: threadSel.params }),
               },
-              headers,
+              headers: requestHeaders,
               credentials,
               api: `${getApiBase()}/chat`,
             };
@@ -455,7 +444,6 @@ function App() {
             new UniversalFileAttachmentAdapter(),
           ]),
         },
-        suggestions,
       }),
     adapter: backendThreadListAdapter,
   });
@@ -472,10 +460,9 @@ function App() {
   // Listen for backend suggestion updates
   useEffect(() => {
     return serverEvents.on("threads:suggestionsUpdated", (data) => {
-      const currentSessionId = useUiStore.getState().sessionId;
-      if (data.threadId === currentSessionId) {
-        setSuggestions(data.suggestions);
-      }
+      useSuggestionsStore
+        .getState()
+        .setSuggestions(data.threadId, data.suggestions);
     });
   }, []);
 

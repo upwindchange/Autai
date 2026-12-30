@@ -62,6 +62,7 @@ import { ThreadFollowupSuggestions } from "@/components/assistant-ui/follow-up-s
 import { Image } from "@/components/assistant-ui/image";
 import { File } from "@/components/ai-chat/file";
 import { useUiStore } from "@/stores/uiStore";
+import { useSuggestionsStore } from "@/stores/suggestionsStore";
 import { isNativeRenderer } from "@/lib/env";
 import { ComposerAction } from "@/components/ai-chat/composer-action";
 
@@ -72,11 +73,10 @@ const isNewChatView = (s: AssistantState) =>
   s.thread.messages.length === 0 &&
   (!s.thread.isLoading || s.threads.isLoading);
 
-// --- custom: session tracking ---
-function ThreadIdTracker() {
-  const setSessionId = useUiStore((state) => state.setSessionId);
+// --- custom: clear stale follow-up suggestions when a message is sent ---
+function SuggestionTracker() {
   useAuiEvent("composer.send", (event) => {
-    setSessionId(event.threadId);
+    useSuggestionsStore.getState().clearSuggestions(event.threadId);
   });
   return null;
 }
@@ -92,8 +92,8 @@ export const Thread: FC = () => {
         ["--composer-padding" as string]: "10px",
       }}
     >
-      {/* --- custom: session tracking + selection toolbar --- */}
-      <ThreadIdTracker />
+      {/* --- custom: suggestion tracking + selection toolbar --- */}
+      <SuggestionTracker />
       <SelectionToolbar />
       <ThreadPrimitive.Viewport
         autoScroll
