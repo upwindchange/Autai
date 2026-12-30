@@ -10,7 +10,8 @@
  *    read region/project/location from env vars; etc.).
  */
 
-import type { LanguageModel } from "ai";
+import { wrapLanguageModel, type LanguageModel } from "ai";
+import { providerSessionHeaders } from "./sessionHeader";
 import type { ProviderRuntimeConfig, UserProviderConfig } from "@shared";
 import { sendAlert } from "@/utils/messageUtils";
 import { createOpenAI } from "@ai-sdk/openai";
@@ -74,6 +75,19 @@ export class Provider {
   ) {}
 
   createLanguageModel(modelName: string): LanguageModel {
+    const model = this.createRawLanguageModel(modelName);
+    return wrapLanguageModel({
+      model: model as Exclude<LanguageModel, string>,
+      middleware: {
+        transformParams: async ({ params }) => ({
+          ...params,
+          headers: { ...params.headers, ...providerSessionHeaders() },
+        }),
+      },
+    });
+  }
+
+  private createRawLanguageModel(modelName: string): LanguageModel {
     if (!this.isConfigured()) {
       sendAlert(
         "Provider Not Configured",

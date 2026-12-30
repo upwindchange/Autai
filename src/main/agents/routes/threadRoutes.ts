@@ -67,8 +67,10 @@ threadRoutes.post("/", async (c) => {
 // POST /threads/archive-all - archive all regular threads of a mode
 threadRoutes.post("/archive-all", async (c) => {
   try {
-    const body = await c.req.json().catch(() => ({}));
-    const mode = (body?.mode as "chat" | "story") ?? "chat";
+    const body = await c.req
+      .json<{ mode?: "chat" | "story" }>()
+      .catch((): { mode?: "chat" | "story" } => ({}));
+    const mode = body.mode ?? "chat";
     threadPersistenceService.archiveAllThreads(mode);
     eventBus.emitEvent("threads:listChanged", null);
     return c.json({ success: true });
@@ -81,9 +83,12 @@ threadRoutes.post("/archive-all", async (c) => {
 // DELETE /threads/bulk - bulk delete threads by status within a mode
 threadRoutes.delete("/bulk", async (c) => {
   try {
-    const body = await c.req.json();
-    const status = body?.status as "regular" | "archived" | undefined;
-    const mode = (body?.mode as "chat" | "story") ?? "chat";
+    const body = await c.req.json<{
+      status?: "regular" | "archived";
+      mode?: "chat" | "story";
+    }>();
+    const status = body.status;
+    const mode = body.mode ?? "chat";
     if (!status) {
       return c.json({ error: "status is required" }, 400);
     }

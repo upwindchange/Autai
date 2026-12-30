@@ -20,6 +20,7 @@
  * running) because the reader pushes the cursor every poll tick.
  */
 import log from "electron-log/main";
+import { setProviderAgentSessionId } from "@agents/providers";
 import type { DehydrateConfig, InternetNovel } from "@shared";
 import {
   storyBackendService,
@@ -373,6 +374,7 @@ class StorySchedulerImpl implements StoryScheduler {
     runner: (signal: AbortSignal) => Promise<void>,
   ): void {
     const controller = new AbortController();
+    setProviderAgentSessionId();
     this.active.set(threadId, controller);
     let done: Promise<void> = Promise.resolve();
     done = (async () => {

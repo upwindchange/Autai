@@ -85,7 +85,7 @@ mcpRoutes.delete("/servers/:id", (c) => {
 mcpRoutes.post("/servers/:id/toggle", async (c) => {
   try {
     const id = c.req.param("id");
-    const body = await c.req.json();
+    const body = await c.req.json<{ enabled?: boolean }>();
     const enabled = Boolean(body.enabled);
     const existing = mcpService.getServer(id);
     if (!existing) {

@@ -47,9 +47,9 @@ dialogRoutes.post("/open-files", async (c) => {
     if (!win) return c.json([]);
 
     const body = await c.req
-      .json()
-      .catch(() => ({}) as { withBytes?: boolean });
-    const withBytes = body?.withBytes !== false;
+      .json<{ withBytes?: boolean }>()
+      .catch((): { withBytes?: boolean } => ({}));
+    const withBytes = body.withBytes !== false;
 
     const result = await dialog.showOpenDialog(win, {
       properties: ["openFile", "multiSelections"],

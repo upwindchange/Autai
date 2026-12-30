@@ -1,6 +1,6 @@
 import { generateText, tool, type UIMessage } from "ai";
 import { z } from "zod";
-import { simpleModel } from "@agents/providers";
+import { setProviderAgentSessionId, simpleModel } from "@agents/providers";
 import {
   settingsService,
   threadPersistenceService,
@@ -217,6 +217,7 @@ class ThreadIntelligenceService {
     firstUserMessage: string,
   ): Promise<void> {
     try {
+      setProviderAgentSessionId();
       logger.info("Enriching thread", {
         threadId,
         messageLength: firstUserMessage.length,
@@ -355,6 +356,7 @@ INSTRUCTIONS:
     modeLabel: string,
   ): Promise<void> {
     try {
+      setProviderAgentSessionId();
       if (!sampleText.trim()) {
         logger.warn("story enrichment skipped — empty sample", {
           threadId,
@@ -523,6 +525,7 @@ INSTRUCTIONS:
     messages: UIMessage[],
   ): Promise<void> {
     try {
+      setProviderAgentSessionId();
       const lastUserMsg = [...messages]
         .reverse()
         .find((m) => m.role === "user");

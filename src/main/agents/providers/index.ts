@@ -313,3 +313,7 @@ export {
   customProviderOptions,
 } from "./options";
 export { Provider } from "./provider";
+export {
+  setProviderSessionId,
+  setProviderAgentSessionId,
+} from "./sessionHeader";

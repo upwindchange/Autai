@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { createUIMessageStreamResponse, type ToolSet } from "ai";
-import { chatModel } from "@agents/providers";
+import {
+  chatModel,
+  setProviderAgentSessionId,
+  setProviderSessionId,
+} from "@agents/providers";
 import { ChatWorker } from "@agents/workers";
 import { BrowserWorker } from "@agents/workers/browserWorker/worker";
 import {
@@ -100,6 +104,7 @@ chatRoutes.post("/", async (c) => {
       return c.json({ error: "No session ID" }, 400);
     }
 
+
     // Detect first message and trigger thread enrichment immediately (fire-and-forget)
     if (messages?.length === 1 && messages[0].role === "user") {
       const rawMessage = JSON.stringify(messages[0]);
@@ -133,6 +138,7 @@ chatRoutes.post("/", async (c) => {
         { once: true },
       );
 
+      setProviderAgentSessionId();
       const stream = await BrowserWorker(
         messages,
         sessionId,
@@ -174,6 +180,7 @@ chatRoutes.post("/", async (c) => {
         { once: true },
       );
 
+      setProviderSessionId(sessionId);
       const { result, mcpClients } = await chatWorker.handleChat(
         messages,
         sessionId,
