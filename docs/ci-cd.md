@@ -47,7 +47,7 @@ One workflow, five jobs:
 | `build` | `macos-latest`, `ubuntu-latest`, `windows-latest` (matrix) | New git tag on main branch (after `sandbox-smoke` passes), or manual dispatch with `build_binaries` ticked | Distributable binaries and `latest*.yml` update feeds as **workflow artifacts** (`--publish never`, never creates a release draft). The macOS zip is Developer ID-signed with hardened runtime and notarized (Gatekeeper-clean) using the `store-signing` environment secrets |
 | `release-draft` | `ubuntu-latest` | New git tag on main branch (after `sandbox-smoke` and all 3 OS builds succeed) | **Draft GitHub Release** for that exact tag with all built binaries attached |
 | `mac-store` | `macos-latest` | Manual dispatch, `build_mas` ticked | Signed Mac App Store `.pkg` (universal, x64+arm64) as workflow artifact, verified with `.pkg`/`codesign` checks + Developer ID-signed App Sandbox bootup smoke test (screenshot + logs uploaded as `mas-smoke-artifacts`), then uploaded to App Store Connect |
-| `windows-store` | `windows-latest` | Manual dispatch, `build_appx` ticked | Signed Microsoft Store `.appx` as workflow artifact (validated with WACK before upload) |
+| `windows-store` | `windows-latest` | Manual dispatch, `build_appx` ticked | Unsigned Microsoft Store `.appx` for **both** x64 and arm64 as workflow artifacts (x64 validated with WACK; arm64 verified statically — manifest + PE machine type) |
 
 ## Manual macOS bootup smoke workflow (`.github/workflows/mac-smoke.yml`)
 

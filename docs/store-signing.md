@@ -356,12 +356,22 @@ the Store, must be 0) — keep the npm version three-part.
 ### Build & submit
 
 1. Dispatch the workflow (Actions → Build → Run workflow, tick
-   `build_appx`) → download the `appx-packages` artifact.
+   `build_appx`) → download the `appx-packages` artifact. It contains
+   **two** packages: `Autai_<version>_x64.appx` and
+   `Autai_<version>_arm64.appx` (built with `--x64 --arm64`; without arch
+   flags the CLI falls back to the runner's arch, which is x64).
 2. Partner Center → the Autai product → Start submission → Packages →
-   upload the `.appx` (a single arch package is fine; per-arch packages
-   may share a version).
+   upload **both** `.appx` files in the same submission (per-arch packages
+   share one version; the Store serves the matching one per device, so
+   ARM64 devices get the native package instead of x64 emulation).
 3. The Store re-signs on ingestion; your uploaded signature (none, if
    unsigned) is discarded.
+
+Validation: WACK (`appcert.exe`) runs on the **x64** package only — its
+dynamic tests install the package, which an x64 runner cannot do for the
+arm64 package. The arm64 package is checked statically instead: manifest
+`ProcessorArchitecture=arm64` plus the PE machine type (`0xAA64`) of
+`Autai.exe` and the stamped `better_sqlite3.node`.
 
 Store submission stays manual — like App Store Connect, it is a review
 process (certification typically hours–3 days for a first submission).
@@ -405,8 +415,12 @@ distribution, but it is dead config for pure Store appx flow — not set up.
 
 ### Notes
 
-- Target: `electron-builder --win appx` (unsigned; Store re-signs).
-- Runs on `windows-latest` — makeappx/signtool toolchain present.
+- Target: `electron-builder --win appx --x64 --arm64` (unsigned; Store
+  re-signs). Both arches are built; the CLI's default arch is the runner's
+  (x64), so the flags are required.
+- Runs on `windows-latest` — makeappx/signtool toolchain present. WACK
+  validates the x64 package; the arm64 package is verified statically
+  (manifest + PE machine type).
 - The `afterPack` hook stamps `win32-{x64,arm64}.node` as usual; Node-API
   prebuilts need no ABI-specific rebuild.
 - If the same package is ever signed by both Azure and the classic cert

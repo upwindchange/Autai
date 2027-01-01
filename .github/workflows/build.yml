@@ -564,7 +564,61 @@ jobs:
           AZURE_SIGNING_CERTIFICATE_NAME: ${{ secrets.AZURE_SIGNING_CERTIFICATE_NAME }}
         run: |
           pnpm exec electron-vite build
-          pnpm exec electron-builder --win appx --publish never
+          # Both arches: Partner Center serves the matching package per device.
+          # Without --x64/--arm64 the CLI falls back to the runner's arch (x64).
+          pnpm exec electron-builder --win appx --x64 --arm64 --publish never
+
+      # WACK's dynamic tests install the package, so only the x64 package can
+      # run on this x64 runner. The arm64 package gets a static check instead:
+      # manifest ProcessorArchitecture + PE machine type of the main exe and
+      # the stamped better_sqlite3.node (the afterPack hook swaps per arch).
+      - name: Verify ARM64 APPX architecture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Get-PeMachine([string]$path) {
+            $fs = [System.IO.File]::OpenRead($path)
+            try {
+              $br = New-Object System.IO.BinaryReader($fs)
+              $fs.Position = 0x3C
+              $peOffset = $br.ReadInt32()
+              $fs.Position = $peOffset
+              if ($br.ReadUInt32() -ne 0x00004550) { throw "not a PE file: $path" }
+              return $br.ReadUInt16()
+            } finally { $fs.Dispose() }
+          }
+
+          $armAppx = (Get-ChildItem "release/*/Autai_*_arm64.appx" | Select-Object -First 1).FullName
+          if (-not $armAppx) { throw "no arm64 appx found under release/" }
+          Write-Host "Checking: $armAppx ($((Get-Item $armAppx).Length) bytes)"
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $tmp = Join-Path $env:RUNNER_TEMP "arm64-appx-check"
+          Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $tmp | Out-Null
+
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($armAppx)
+          try {
+            $entry = $zip.GetEntry("AppxManifest.xml")
+            if (-not $entry) { throw "AppxManifest.xml missing from $armAppx" }
+            $reader = New-Object System.IO.StreamReader($entry.Open())
+            [xml]$manifest = $reader.ReadToEnd()
+            $reader.Close()
+            $arch = $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Identity']").GetAttribute("ProcessorArchitecture")
+            Write-Host "manifest ProcessorArchitecture: $arch"
+            if ($arch -ne "arm64") { throw "arm64 appx manifest declares ProcessorArchitecture=$arch (expected arm64)" }
+
+            foreach ($rel in @("app/Autai.exe", "app/resources/app.asar.unpacked/out/main/better_sqlite3.node")) {
+              $e = $zip.GetEntry($rel)
+              if (-not $e) { throw "$rel missing from $armAppx" }
+              $out = Join-Path $tmp ([System.IO.Path]::GetFileName($rel))
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $out, $true)
+              $m = Get-PeMachine $out
+              Write-Host ("{0}: PE machine 0x{1:X4}" -f $rel, $m)
+              if ($m -ne 0xAA64) { throw "$rel is not ARM64 (PE machine 0x$('{0:X4}' -f $m))" }
+            }
+          } finally { $zip.Dispose() }
+          Write-Host "arm64 appx architecture verified (manifest + PE headers)"
 
       # Store ingestion runs the same validation as WACK — failing here is
       # cheaper than a bounced submission. appcert's dynamic tests require an
@@ -600,6 +654,8 @@ jobs:
           }
 
           $publisher = "CN=36582D6A-6F9D-4D61-8B74-8CABAC43E1A2"
+          # x64 only: appcert's dynamic tests install the package, which an x64
+          # runner cannot do for the arm64 package (checked statically above).
           $appx = (Get-ChildItem "release/*/Autai_*_x64.appx" | Select-Object -First 1).FullName
           if (-not $appx) { throw "no x64 appx found under release/" }
           Write-Host "Validating: $appx ($((Get-Item $appx).Length) bytes)"
