@@ -35,7 +35,7 @@ const logger = log.scope("main");
  * Built directory structure:
  * out/
  *   main/index.js      - Electron main process
- *   preload/index.mjs  - Preload scripts
+ *   preload/index.cjs  - Preload scripts
  *   renderer/index.html - Electron renderer
  */
 process.env.APP_ROOT = path.join(__dirname, "../..");
@@ -58,7 +58,7 @@ if (!app.requestSingleInstanceLock()) {
 let win: BrowserWindow | null = null;
 let currentApiPort = 0;
 let sessionTabService: SessionTabService | null = null;
-const preload = path.join(__dirname, "../preload/index.mjs");
+const preload = path.join(__dirname, "../preload/index.cjs");
 const indexHtml = path.join(RENDERER_DIST, "index.html");
 const resourcesBase =
   import.meta.env.DEV ?

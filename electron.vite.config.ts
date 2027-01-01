@@ -54,6 +54,15 @@ export default defineConfig(async () => ({
   preload: {
     build: {
       externalizeDeps: true,
+      // package.json is "type": "module", so electron-vite would emit an ESM
+      // preload (.mjs). Electron's sandboxed preload loader only supports
+      // CommonJS — an ESM preload fails with "Unexpected token 'export'".
+      // Force CJS output (.cjs) to match sandbox: true in the main window.
+      rolldownOptions: {
+        output: {
+          format: "cjs" as const,
+        },
+      },
     },
     resolve: {
       alias: {

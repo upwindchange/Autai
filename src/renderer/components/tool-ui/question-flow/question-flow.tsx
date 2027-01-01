@@ -600,7 +600,7 @@ function QuestionFlowProgressive({
   step,
   title,
   description,
-  options,
+  options = [],
   selectionMode = "single",
   defaultValue,
   onSelect,
@@ -875,6 +875,7 @@ export function QuestionFlow(props: QuestionFlowProps) {
   }
 
   if ("steps" in props && props.steps !== undefined) {
+    if (!Array.isArray(props.steps) || props.steps.length === 0) return null;
     return <QuestionFlowUpfront {...(props as QuestionFlowUpfrontProps)} />;
   }
 

@@ -218,7 +218,7 @@ function OptionListConfirmation({
 
 export function OptionList({
   id,
-  options,
+  options = [],
   selectionMode = "multi",
   minSelections = 1,
   maxSelections,

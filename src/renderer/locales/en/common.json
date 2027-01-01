@@ -176,5 +176,9 @@
   "capability.simple.short": "Simple agent",
   "capability.configure": "Configure models",
   "capability.notConfigured.body": "Configure at least one model before starting. The dehydrate pipeline needs both a complex and a simple model.",
-  "error.threadCreateFailed": "Couldn't save the new conversation. It will be saved automatically once the first reply finishes."
+  "error.threadCreateFailed": "Couldn't save the new conversation. It will be saved automatically once the first reply finishes.",
+  "tool.argsInvalid": "This tool call has invalid arguments and can't be displayed.",
+  "error.renderFailed": "Something went wrong while rendering.",
+  "error.retry": "Try again",
+  "error.reload": "Reload"
 }

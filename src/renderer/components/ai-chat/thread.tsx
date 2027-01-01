@@ -1,3 +1,4 @@
+import { ErrorBoundary } from "@/components/error-boundary";
 import {
   ComposerAttachments,
   UserMessageAttachments,
@@ -323,7 +324,11 @@ const AssistantMessage: FC = () => {
               case "text":
                 return <MarkdownText />;
               case "tool-call":
-                return part.toolUI ?? <ToolFallback {...part} />;
+                return (
+                  <ErrorBoundary inline label={part.toolName}>
+                    {part.toolUI ?? <ToolFallback {...part} />}
+                  </ErrorBoundary>
+                );
               // custom: rendering more message types
               case "source":
                 return <Sources {...part} />;

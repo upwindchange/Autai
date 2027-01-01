@@ -1,4 +1,5 @@
 import React from "react";
+import { ErrorBoundary } from "@/components/error-boundary";
 import ReactDOM from "react-dom/client";
 import "@/i18n";
 import { useTranslation } from "react-i18next";
@@ -549,7 +550,9 @@ serverEvents.onReconnect(() => {
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-      <AuthGate />
+      <ErrorBoundary label="root">
+        <AuthGate />
+      </ErrorBoundary>
       <Toaster />
     </ThemeProvider>
   </React.StrictMode>,

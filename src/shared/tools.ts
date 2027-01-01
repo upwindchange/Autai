@@ -24,6 +24,133 @@ export const presentSourcesToolSchema = z.object({
     .describe("Sources to present to the user"),
 });
 
+// HITL tool input schemas shared between main (tool definitions) and renderer
+// (tool-card validation). Keeping one contract prevents the UI from rendering
+// partial/invalid streamed arguments.
+export const requestHumanInterventionInputSchema = z.object({
+  reason: z
+    .string()
+    .min(1)
+    .describe(
+      "Why human intervention is needed (e.g., 'Login required', 'CAPTCHA must be solved')",
+    ),
+  instructions: z
+    .string()
+    .optional()
+    .describe(
+      "Specific instructions for the user on what to do in the browser",
+    ),
+  buttonLabel: z
+    .string()
+    .optional()
+    .describe('Label for the confirmation button. Default: "Done"'),
+});
+
+export const requestUserInputInputSchema = z.object({
+  question: z.string().min(1).describe("The question to ask the user"),
+  context: z
+    .string()
+    .optional()
+    .describe("Why this information is needed (shown as secondary text)"),
+  placeholder: z
+    .string()
+    .optional()
+    .describe("Placeholder text for the input field"),
+  buttonLabel: z
+    .string()
+    .optional()
+    .describe('Label for the submit button. Default: "Submit"'),
+});
+
+export const requestOptionListInputSchema = z.object({
+  prompt: z
+    .string()
+    .min(1)
+    .describe("A question or prompt describing what the user is choosing"),
+  options: z
+    .array(
+      z.object({
+        id: z.string().min(1).describe("Unique identifier for this option"),
+        label: z.string().min(1).describe("Display text for this option"),
+        description: z
+          .string()
+          .optional()
+          .describe("Secondary text explaining this option"),
+        disabled: z
+          .boolean()
+          .optional()
+          .describe("Whether this option is non-selectable"),
+      }),
+    )
+    .min(1)
+    .max(8)
+    .describe("The options to present (max 8 for readability)"),
+  selectionMode: z
+    .enum(["single", "multi"])
+    .optional()
+    .describe('Selection mode. Default: "single"'),
+  minSelections: z
+    .number()
+    .min(0)
+    .optional()
+    .describe("Minimum selections required (default: 1)"),
+  maxSelections: z
+    .number()
+    .min(1)
+    .optional()
+    .describe("Maximum selections allowed (multi-select only)"),
+  defaultValue: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .describe("Pre-selected option ID(s)"),
+});
+
+export const requestQuestionFlowInputSchema = z.object({
+  prompt: z
+    .string()
+    .min(1)
+    .describe("A description of what the user is choosing across all steps"),
+  steps: z
+    .array(
+      z.object({
+        id: z.string().min(1).describe("Unique identifier for this step"),
+        title: z.string().min(1).describe("Title displayed for this step"),
+        description: z
+          .string()
+          .optional()
+          .describe("Secondary text explaining this step"),
+        options: z
+          .array(
+            z.object({
+              id: z
+                .string()
+                .min(1)
+                .describe("Unique identifier for this option"),
+              label: z.string().min(1).describe("Display text"),
+              description: z
+                .string()
+                .optional()
+                .describe("Secondary text explaining this option"),
+              disabled: z
+                .boolean()
+                .optional()
+                .describe("Whether this option is non-selectable"),
+            }),
+          )
+          .min(1)
+          .max(8)
+          .describe("Options for this step (max 8)"),
+        selectionMode: z
+          .enum(["single", "multi"])
+          .optional()
+          .describe('Selection mode. Default: "single"'),
+      }),
+    )
+    .min(1)
+    .max(5)
+    .describe("Steps to present (max 5)"),
+});
+
 // Type inference for parameters and results
 export type CalculateToolParams = z.infer<typeof calculateToolSchema>;
 export type CalculateToolResult = number | string; // mathjs result or error string
